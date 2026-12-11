@@ -1,2 +1,14 @@
+[project]
+name = "interviewai"
+version = "1.0.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "Flask==3.1.3",
+    "Flask-Login==0.6.3",
+    "Werkzeug==3.1.9",
+    "python-dotenv==1.2.2",
+    "PyMuPDF==1.26.6",
+]
+
 [tool.vercel]
 entrypoint = "app:app"
