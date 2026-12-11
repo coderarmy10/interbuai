@@ -66,10 +66,11 @@ def topic_averages(entries):
 def create_app(config=None):
     load_dotenv()
     app = Flask(__name__)
-    Path(app.instance_path).mkdir(exist_ok=True)
+    instance_path = Path("/tmp/interviewai") if os.getenv("VERCEL") else Path(app.instance_path)
+    instance_path.mkdir(parents=True, exist_ok=True)
     production = os.getenv("COOKIE_SECURE") == "1"
     app.config.update(
-        DATABASE=str(Path(app.instance_path) / "interviewai.sqlite"),
+        DATABASE=str(instance_path / "interviewai.sqlite"),
         SECRET_KEY=os.getenv("SECRET_KEY"), OPENAI_API_KEY=os.getenv("OPENAI_API_KEY", ""),
         OPENAI_MODEL=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), SESSION_COOKIE_SECURE=production,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=MAX_PDF + 65536,
@@ -402,3 +403,9 @@ def build_pdf(lines):
                 page.insert_text((48, y), visible, fontsize=11)
                 y += 17
         return document.tobytes(garbage=4, deflate=True)
+
+
+app = create_app()
+
+if __name__ == "__main__":
+    app.run(debug=False)
