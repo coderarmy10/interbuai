@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+{% block title %}Resume studio{% endblock %}
+{% block body %}
+<header class="page-head"><h1>Resume studio</h1><p>Find skills to highlight and prepare to discuss your projects.</p></header>
+<div class="detail-grid">
+  <form class="panel form-card" method="post" enctype="multipart/form-data" data-loading="Analyzing your resume…">
+    {{ csrf() }}<h2>{{ 'Replace resume' if saved else 'Upload resume' }}</h2>
+    <label for="resume">Text-based PDF (up to 3 MiB, 12 pages)</label><input id="resume" type="file" name="resume" accept=".pdf,application/pdf" required>
+    <p>The app saves the extracted analysis. It discards the original PDF after processing.</p>
+    {% if ai_enabled %}<label class="check"><input type="checkbox" name="consent" value="yes"> Send extracted PDF text, including any personal information it contains, to OpenAI for analysis.</label>{% endif %}
+    <button class="button">Analyze resume <span aria-hidden="true">↗</span></button><span class="loading muted" role="status"></span>
+  </form>
+  <aside class="panel"><h2>Resume privacy</h2><p>Delete the saved analysis any time. To remove a question already generated with resume skills, delete the corresponding interview from History.</p>
+    {% if saved %}<form method="post" action="{{ url_for('delete_resume') }}" data-confirm="Delete your saved resume analysis?">{{ csrf() }}<button class="button secondary danger">Delete resume data</button></form>{% endif %}
+  </aside>
+</div>
+{% if saved %}
+<section class="panel resume-result"><div class="split"><h2>Resume analysis</h2><span class="pill">{{ saved.source }}</span></div>
+  <div class="form-grid">{% for section, items in analysis.items() %}<div><h3>{{ section|capitalize }}</h3><ul>{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul></div>{% endfor %}</div>
+  <a class="button" href="{{ url_for('setup') }}">Set up an interview</a>
+</section>
+{% endif %}
+{% endblock %}

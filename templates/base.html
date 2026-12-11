@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}InterviewAI{% endblock %} · Smart Interview Preparation</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body class="{{ 'account' if current_user.is_authenticated else 'public' }}">
+<a class="skip" href="#main">Skip to content</a>
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% if current_user.is_authenticated %}
+  <aside class="sidebar">
+    <a class="brand" href="{{ url_for('dashboard') }}"><span class="logo" aria-hidden="true">✦</span>Interview<span>AI</span></a>
+    <nav aria-label="Workspace">
+      {% for endpoint, icon, label in [('dashboard','◫','Dashboard'),('setup','▷','New interview'),('resume','▤','Resume studio'),('history','◷','Interview history'),('profile','◎','Profile')] %}
+        {% set active = request.endpoint == endpoint or (endpoint == 'setup' and request.endpoint == 'interview') or (endpoint == 'history' and request.endpoint == 'result') %}
+        <a class="{{ 'active' if active }}" {% if active %}aria-current="location"{% endif %} href="{{ url_for(endpoint) }}"><span aria-hidden="true">{{ icon }}</span>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="side-foot">
+      <span class="mode"><i></i>{{ 'AI available' if ai_enabled else 'Demo mode' }}</span>
+      <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="quiet">Sign out</button></form>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <a class="mobile-brand brand" href="{{ url_for('dashboard') }}"><span class="logo" aria-hidden="true">✦</span>Interview<span>AI</span></a>
+      <span class="workspace-label">Practice workspace</span>
+      <button class="theme secondary" type="button" aria-label="Switch color theme">☼</button>
+      <a class="avatar" href="{{ url_for('profile') }}" aria-label="Profile">{{ current_user.name[0]|upper }}</a>
+    </header>
+{% else %}
+  <header class="public-nav">
+    <a class="brand" href="{{ url_for('landing') }}"><span class="logo" aria-hidden="true">✦</span>Interview<span>AI</span></a>
+    <nav aria-label="Account"><button class="theme secondary" type="button" aria-label="Switch color theme">☼</button>
+      <a href="/login">Sign in</a><a class="button small" href="/register">Get started <span aria-hidden="true">↗</span></a></nav>
+  </header>
+{% endif %}
+<main id="main" tabindex="-1">
+  {% for category, message in get_flashed_messages(with_categories=true) %}<div class="notice {{ category }}" role="status">{{ message }}</div>{% endfor %}
+  {% block body %}{% endblock %}
+</main>
+{% if current_user.is_authenticated %}</div>{% else %}
+<footer class="public-footer"><span>InterviewAI</span><span>Smart Interview Preparation System</span></footer>
+{% endif %}
+</body>
+</html>

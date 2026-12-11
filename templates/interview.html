@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}{{ state.kind }} interview{% endblock %}
+{% block body %}
+<header class="page-head split"><div><h1>{{ state.kind }} interview</h1><p>{{ state.role }} · {{ state.level }} · {{ state.difficulty }}</p></div>
+  <span class="timer pill" id="timer" data-start="{{ state.created_at }}" aria-label="Elapsed time">00:00</span></header>
+<section class="panel interview-panel">
+  <div class="split"><strong>Question {{ question.position }} of {{ state.total }}</strong><span class="pill">{{ question.source }}</span></div>
+  <progress max="{{ state.total }}" value="{{ question.position }}" aria-label="Interview progress"></progress>
+  <p class="eyebrow">{{ content.topic }}</p>
+  <h2 id="question-text" class="preserve">{{ content.prompt }}</h2>
+  <div class="actions voice-controls" hidden id="speech-controls">
+    <button type="button" class="secondary" id="read">Read question</button>
+    <button type="button" class="secondary" id="mute" aria-pressed="false">Mute playback</button>
+  </div>
+  {% if state.kind == 'Coding' %}<details><summary>Show hint</summary><p>{{ content.hint }}</p></details>{% endif %}
+  <form method="post" class="answer-form" data-loading="Preparing the next screen…">
+    {{ csrf() }}<input type="hidden" name="question_id" value="{{ question.id }}">
+    {% if state.kind == 'Coding' %}
+    <label for="language">Language</label><select id="language" name="language">{% for language in languages %}<option {{ 'selected' if language == selected_language }}>{{ language }}</option>{% endfor %}</select>
+    <label for="body">Code editor</label><small class="muted">Code is reviewed as text. The server never runs submissions.</small>
+    {% else %}
+    <label for="body">Your answer</label>
+    <div class="voice-controls" id="mic-controls" hidden>
+      <small class="muted">Starting the microphone may send audio to your browser’s speech service.</small>
+      <div class="actions"><button type="button" id="mic-start" class="secondary">Start microphone</button><button type="button" id="mic-stop" class="secondary" disabled>Stop microphone</button></div>
+      <small class="muted" id="mic-status" role="status"></small>
+    </div>
+    {% endif %}
+    <textarea id="body" name="body" maxlength="8000" rows="{{ 15 if state.kind == 'Coding' else 7 }}" class="{{ 'code-editor' if state.kind == 'Coding' }}" spellcheck="{{ 'false' if state.kind == 'Coding' else 'true' }}" required>{{ draft|default('') }}</textarea>
+    <div class="actions">
+      <button class="button" name="action" value="submit">{{ 'Submit code' if state.kind == 'Coding' else 'Submit answer' }} <span aria-hidden="true">↗</span></button>
+      <button class="button secondary" name="action" value="skip" formnovalidate>Skip question</button>
+    </div>
+    <span class="loading muted" role="status"></span>
+  </form>
+</section>
+{% endblock %}

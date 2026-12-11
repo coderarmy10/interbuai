@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}Interview result{% endblock %}
+{% block body %}
+<header class="page-head split"><div><h1>Interview result</h1><p>{{ state.role }} · {{ state.kind }} · {{ state.difficulty }}</p></div><a class="button" href="{{ url_for('pdf_report', interview_id=state.id) }}">Download PDF <span aria-hidden="true">↓</span></a></header>
+<section class="panel result-banner">
+  <div class="score-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" class="track" stroke-width="8"/><circle cx="60" cy="60" r="52" fill="none" class="fill" stroke-width="8" pathLength="100" stroke-dasharray="{{ report.score }} 100" transform="rotate(-90 60 60)"/></svg><div><b>{{ '%g'|format(report.score) }}</b><small>/ 100</small></div></div>
+  <div><span class="pill">{{ report.source }}</span><h2>Overall performance</h2><p>{{ summary.overview }}</p><p>Scores are approximate practice feedback. They have no role in hiring decisions.</p></div>
+</section>
+<div class="detail-grid result-details">
+  <section class="panel"><h2>Question feedback</h2>
+  {% for entry in entries %}
+  <details class="feedback">
+    <summary><span>Q{{ entry.position }} · {{ entry.question.topic }}</span><span class="pill">{{ '%g'|format(entry.score) }} / 10 · {{ entry.source }}</span></summary>
+    <h3 class="preserve">{{ entry.question.prompt }}</h3><small>Question source: {{ entry.question_source }}</small>
+    <h4>Your {{ 'code (' ~ entry.language ~ ')' if entry.language else 'answer' }}</h4><pre>{{ entry.body or 'Skipped' }}</pre>
+    <dl class="criteria">{% for label, value in entry.feedback.criteria.items() %}<div><dt>{{ label }}</dt><dd>{{ value }}/10</dd></div>{% endfor %}</dl>
+    {% for key in ['strengths','weaknesses','suggestions'] %}<h4>{{ key|capitalize }}</h4><ul>{% for item in entry.feedback[key] %}<li>{{ item }}</li>{% endfor %}</ul>{% endfor %}
+    <h4>Sample answer</h4><pre>{{ entry.feedback.sample }}</pre><h4>Important concepts</h4><p>{{ entry.feedback.concepts }}</p>
+    {% if entry.language %}<h4>Complexity</h4><p>{{ entry.feedback.complexity }}</p>{% endif %}
+  </details>
+  {% endfor %}</section>
+  <aside class="panel"><h2>Preparation roadmap</h2><ol class="roadmap">{% for step in summary.roadmap %}<li>{{ step }}</li>{% endfor %}</ol><a class="text-link" href="{{ url_for('setup') }}">Practice again ↗</a></aside>
+</div>
+{% endblock %}

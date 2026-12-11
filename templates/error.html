@@ -1,0 +1,5 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<section class="panel error-page"><h1>{{ title }}</h1><p>{{ description }}</p><a class="button" href="{{ url_for('dashboard' if current_user.is_authenticated else 'landing') }}">Go to {{ 'dashboard' if current_user.is_authenticated else 'home' }}</a></section>
+{% endblock %}

@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}New interview{% endblock %}
+{% block body %}
+<header class="page-head"><h1>New interview</h1><p>Set up practice for your target role.</p></header>
+<div class="detail-grid">
+  <form class="panel form-card" method="post" data-loading="Preparing your first question…">
+    {{ csrf() }}
+    <div class="form-grid">
+      {% for key, choices in options.items() %}
+      {% set label = {'role':'Job role','level':'Experience','difficulty':'Difficulty','kind':'Interview type','total':'Number of questions'}[key] %}
+      <div><label for="{{ key }}">{{ label }}</label><select id="{{ key }}" name="{{ key }}">
+        {% for choice in choices %}<option {% if key=='difficulty' and choice=='Medium' %}selected{% endif %}>{{ choice }}</option>{% endfor %}
+      </select></div>
+      {% endfor %}
+    </div>
+    {% if saved %}<label class="check"><input type="checkbox" name="use_resume" value="yes"> Tailor questions using saved resume skills</label>{% endif %}
+    {% if ai_enabled %}<label class="check"><input type="checkbox" name="consent" value="yes"> Allow OpenAI to receive this interview’s settings, selected resume skills, and answers for coaching. Use sample data or remove personal details from answers.</label>{% endif %}
+    <button class="button">Begin interview <span aria-hidden="true">↗</span></button><span class="loading muted" role="status"></span>
+  </form>
+  <aside class="panel">
+    <span class="tile-icon">◷</span><h2>Session format</h2>
+    <ul class="plain-list"><li>Answer or skip one question at a time.</li><li>The elapsed timer runs from the start of the session.</li><li>Use hints in coding interviews.</li><li>Get a breakdown and study roadmap at the end.</li></ul>
+    <p>Scores are approximate practice feedback. They have no role in hiring decisions.</p>
+  </aside>
+</div>
+{% endblock %}

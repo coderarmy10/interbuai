@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js" async></script>
+<script src="{{ url_for('static', filename='charts.js') }}" defer></script>
+{% endblock %}
+{% block body %}
+<header class="page-head split">
+  <div><h1>Welcome, {{ current_user.name.split()[0] }}</h1><p>Track your interview practice and review your next steps.</p></div>
+  <a class="button" href="{{ url_for('setup') }}">New interview <span aria-hidden="true">↗</span></a>
+</header>
+<section class="stats" aria-label="Performance overview">
+  <article class="panel stat"><span class="tile-icon">◷</span><span>Interviews completed</span><b>{{ completed|length }}</b></article>
+  <article class="panel stat"><span class="tile-icon mint">↗</span><span>Average score</span><b>{{ '%g'|format(average) if average is not none else '—' }} <small>/ 100</small></b></article>
+  <article class="panel stat"><span class="tile-icon violet">✦</span><span>Latest score</span><b>{{ '%g'|format(completed[0].score) if completed else '—' }} <small>/ 100</small></b></article>
+</section>
+<section class="chart-grid">
+  <article class="panel">
+    <h2>Score trend</h2><p>Overall score per completed interview.</p>
+    {% if completed %}
+    <div class="chart-box"><canvas id="progress-chart" role="img" aria-label="Line chart of scores over time" data-scores='{{ completed | reverse | map(attribute="score") | list | tojson }}'></canvas></div>
+    <details><summary>Score data</summary><ol>{% for row in completed|reverse %}<li>{{ row.created_at|date }} · {{ row.score }} / 100</li>{% endfor %}</ol></details>
+    {% else %}<div class="empty">Your first completed interview will appear here.</div>{% endif %}
+  </article>
+  <article class="panel">
+    <h2>Topic performance</h2><p>Average score out of 10 by topic.</p>
+    {% if topics %}
+    {% set labels = (weak + strong)|unique|list %}
+    <div class="chart-box"><canvas id="topic-chart" role="img" aria-label="Bar chart of topic scores" data-topics='{{ labels|tojson }}' data-scores='{{ topics|tojson }}'></canvas></div>
+    <details><summary>Topic data</summary><ul>{% for topic, score in topics.items() %}<li>{{ topic }} · {{ score }} / 10</li>{% endfor %}</ul></details>
+    <p><strong>Higher scores:</strong> {{ strong|join(', ') }}</p><p><strong>Lower scores:</strong> {{ weak|join(', ') }}</p>
+    {% else %}<div class="empty">Complete an interview to see topic scores.</div>{% endif %}
+  </article>
+</section>
+<section class="chart-grid">
+  <article class="panel">
+    <div class="split"><h2>Recent interviews</h2><a class="text-link" href="{{ url_for('history') }}">View history</a></div>
+    {% with allow_delete=false %}{% include 'history_table.html' %}{% endwith %}
+  </article>
+  <article class="panel"><h2>Preparation roadmap</h2><ol class="roadmap">{% for step in roadmap %}<li>{{ step }}</li>{% endfor %}</ol></article>
+</section>
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Profile{% endblock %}
+{% block body %}
+<header class="page-head"><h1>Profile</h1><p>Manage your account and practice data.</p></header>
+<div class="detail-grid">
+  <form class="panel form-card" method="post">{{ csrf() }}<h2>Account details</h2>
+    <label for="name">Display name</label><input id="name" name="name" value="{{ current_user.name }}" minlength="2" maxlength="80" required>
+    <label for="email">Email address</label><input id="email" type="email" value="{{ current_user.email }}" readonly>
+    <button class="button">Save profile</button>
+  </form>
+  <aside class="panel"><h2>Privacy controls</h2><p>Remove a saved resume analysis or individual interview, including its answers and report.</p>
+    <div class="actions"><a class="text-link" href="{{ url_for('resume') }}">Resume studio</a><a class="text-link" href="{{ url_for('history') }}">Interview history</a></div>
+  </aside>
+</div>
+{% endblock %}

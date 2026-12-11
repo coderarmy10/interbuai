@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}Interview history{% endblock %}
+{% block body %}
+<header class="page-head"><h1>Interview history</h1><p>Resume practice sessions, revisit reports, or remove interviews from your account.</p></header>
+<section class="panel">{% with allow_delete=true %}{% include 'history_table.html' %}{% endwith %}</section>
+{% endblock %}
