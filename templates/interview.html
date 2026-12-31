@@ -8,7 +8,7 @@
   <progress max="{{ state.total }}" value="{{ question.position }}" aria-label="Interview progress"></progress>
   {% if state.consent == 2 %}
     {% if previous_feedback %}<p class="muted">Previous answer: {{ previous_feedback }}. Open the final result to read the feedback.</p>
-    {% else %}<p class="muted">Hybrid AI: question bank for an instant start. Local AI coaching runs when you submit an answer.</p>{% endif %}
+    {% else %}<p class="muted">Hybrid AI: question bank for an instant start. Local AI coaching runs when you submit an answer; scores use a concept-based rubric.</p>{% endif %}
   {% endif %}
   <p class="eyebrow">{{ content.topic }}</p>
   <h2 id="question-text" class="preserve">{{ content.prompt }}</h2>
@@ -36,7 +36,7 @@
       <button class="button secondary" name="action" value="skip" formnovalidate>Skip question</button>
     </div>
     <span class="loading muted" role="status"></span>
-    {% if state.consent == 2 %}<button type="button" class="secondary browser-cancel" hidden>Continue with demo feedback for this answer</button>{% endif %}
+    {% if state.consent == 2 %}<button type="button" class="secondary browser-cancel" hidden>Continue with rubric feedback for this answer</button>{% endif %}
   </form>
 </section>
 {% endblock %}
