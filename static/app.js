@@ -29,7 +29,7 @@ document.querySelectorAll("form[data-confirm]").forEach(form => {
 document.querySelectorAll("form[data-loading]").forEach(form => {
   let pending = false;
   const status = form.querySelector(".loading");
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     if (pending) {
       event.preventDefault();
       return;
@@ -37,6 +37,38 @@ document.querySelectorAll("form[data-loading]").forEach(form => {
     pending = true;
     status.textContent = form.dataset.loading;
     form.setAttribute("aria-busy", "true");
+    const mode = form.dataset.browserMode;
+    const useBrowser = mode === "interview" || (mode === "setup" && form.querySelector("[name=browser_ai]")?.checked);
+    if (useBrowser) {
+      event.preventDefault();
+      const submitter = event.submitter;
+      const controls = Array.from(form.querySelectorAll("button[type=submit], button:not([type])"));
+      // Keep answer/settings consistent with the generated feedback while the model is running.
+      const editable = Array.from(form.querySelectorAll("select,textarea,input[type=checkbox]"));
+      const savedStates = editable.map(element => [element,element.disabled]);
+      // prepare reads form data synchronously after module import; disable editable fields only once it has read them.
+      let task;
+      try {
+        const module = await import("./browser-ai.js");
+        task = module.prepareBrowserAI(form, submitter, status);
+        savedStates.forEach(([element]) => element.disabled = true);
+        controls.forEach(button => button.disabled = true);
+        await task;
+      } catch {
+        // Fall back to the original, server-side practice session.
+      } finally {
+        savedStates.forEach(([element,disabled]) => element.disabled = disabled);
+        controls.forEach(button => button.disabled = false);
+      }
+      if (submitter?.name) {
+        const field = document.createElement("input");
+        field.type = "hidden";
+        field.name = submitter.name;
+        field.value = submitter.value;
+        form.appendChild(field);
+      }
+      HTMLFormElement.prototype.submit.call(form);
+    }
   });
   window.addEventListener("pageshow", () => {
     pending = false;
