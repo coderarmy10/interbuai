@@ -228,7 +228,7 @@ def test_hybrid_coaching_independent_of_optional_score_and_question(app, client,
     path = setup(client, browser_ai="yes", consent="yes")
     page = client.get(path)
     assert b"Question bank" in page.data
-    assert b"Local AI coaching runs" in page.data
+    assert b"up to 10 seconds" in page.data
     assert b"sample" in page.data
     first_coaching = "Your answer should explain Python iterators. Add a practical example using next."
     first_answer = "Python iterators use iter and next to produce items lazily."
@@ -328,3 +328,47 @@ def test_saved_v4_history_remains_readable(app, client):
     assert b"Rule-based demo score" in response.data
     assert b"Legacy saved coaching from V4" in response.data
     assert client.get(result + "/pdf").status_code == 200
+
+
+def test_setup_removes_openai_consent_and_ignores_forged_choice(app, client, monkeypatch):
+    register(client)
+    app.config["OPENAI_API_KEY"] = "never-send-interviews"
+    app.jinja_env.globals["ai_enabled"] = True
+    def no_request(*args, **kwargs):
+        raise AssertionError("Retired interview mode must not call OpenAI")
+    monkeypatch.setattr(ai.urllib.request, "urlopen", no_request)
+    page=client.get("/setup")
+    assert b"Allow OpenAI" not in page.data
+    assert b'name="consent"' not in page.data
+    assert b"Quick scoring is the default" in page.data
+    path=setup(client, consent="yes")
+    with app.app_context():
+        assert db().execute("SELECT consent FROM interviews").fetchone()[0] == 0
+    for position in range(5):
+        page=client.get(path)
+        assert b"Question bank" in page.data
+        assert b'data-browser-mode="interview"' not in page.data
+        assert post(client,path,{"question_id":question_id(page),"body":"I use iterators and tests."}).location==path
+    result=client.get(client.get(path).location)
+    assert b"Rubric feedback" in result.data
+    assert b"Practice summary" in result.data
+
+
+def test_old_unfinished_openai_interview_uses_quick_rubric(app, client, monkeypatch):
+    register(client)
+    path=setup(client)
+    with app.app_context():
+        db().execute("UPDATE interviews SET consent=1")
+        db().commit()
+    app.config["OPENAI_API_KEY"]="never-send-interviews"
+    def no_request(*args, **kwargs):
+        raise AssertionError("Retired interview must not make an API request")
+    monkeypatch.setattr(ai.urllib.request,"urlopen",no_request)
+    for i in range(5):
+        page=client.get(path)
+        assert b'data-browser-mode="interview"' not in page.data
+        assert post(client,path,{"question_id":question_id(page),"body":"Use a clear interface."}).location==path
+    assert b"Practice summary" in client.get(client.get(path).location).data
+    with app.app_context():
+        assert db().execute("SELECT consent FROM interviews").fetchone()[0] == 1
+        assert db().execute("SELECT COUNT(*) FROM feedback WHERE source='Rubric feedback'").fetchone()[0]==5

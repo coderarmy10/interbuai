@@ -34,6 +34,7 @@ t=await run({skip:true});assert.equal(t.calls.length,0);count++;
 t=await run({body:"x".repeat(1801)});assert.equal(t.calls.length,0);count++;
 t=await run();
 assert.equal(t.calls.length,1);assert(!("response_format" in t.calls[0]));
+assert.equal(t.calls[0].max_tokens,48);
 assert.equal(t.result.browser_feedback.coaching,coaching);
 assert(!t.result.browser_feedback.criteria);
 assert(!t.events.some(e=>e.type==="partial"));count++;
