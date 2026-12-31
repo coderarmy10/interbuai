@@ -1,66 +1,58 @@
-# InterviewAI — Hybrid AI V5
+# InterviewAI — V5.1 fast answer checking
 
-This is an update for the existing Flask/Neon/Vercel project; no database
-migration or new environment variable is needed. Old saved interview scores
-and feedback are not recalculated.
+This patch applies on top of the deployed Hybrid AI V5. It removes the OpenAI
+consent option from the interview setup page and disables that mode server-side
+for new interviews, including older forms that submit consent=yes. An unfinished
+interview previously configured for OpenAI now uses the quick practice rubric.
+Saved answers, previous reports and stored consent history are unchanged.
+Resume Studio's separate analysis setting is not changed by this patch.
 
-## Upload in this order
+## Upload
 
-Extract the ZIP first. Upload files to the matching existing GitHub folders,
-not the ZIP and not a new nested project folder. Commit each group:
+Extract the ZIP. Upload each group to its matching existing GitHub directory:
 
-1. Repository root: ai.py, app.py, rubric.py (new), BROWSER_AI_SETUP.md.
-2. static/: app.js, browser-ai.js, browser-ai-worker.js.
-3. templates/: base.html, setup.html, interview.html, result.html.
-4. tests/: test_app.py, test_rubric.py, test_hybrid_worker.mjs (recommended).
+- Root: app.py, BROWSER_AI_SETUP.md.
+- static/: app.js, browser-ai.js, browser-ai-worker.js.
+- templates/: base.html, setup.html, interview.html.
+- tests/: test_app.py, test_hybrid_worker.mjs, test_fast_coaching.mjs (new).
 
-Wait until the final Vercel deployment shows Ready. Do not delete or change
-Neon or its existing environment variables. Refresh the site.
-Chrome users may try Ctrl+Shift+R if a normal reload shows stale scripts.
+Keep the V5 ai.py, rubric.py, the existing tests/test_rubric.py, all other files,
+database schema and environment variables. Wait for the latest Vercel deploy
+to show Ready and refresh. Static URLs have a new version.
 
-## Verify a new session
+## Modes
 
-- New interview: pick Software Developer, Fresher, Medium, Technical, 5 questions.
-- Select Use free Hybrid AI and leave OpenAI consent unchecked.
-- Start a new interview. Questions come from the authored question bank,
-  with existing deterministic follow-ups where applicable.
-- Submit a short fictional/non-personal practice answer.
-- The next page shows one of:
-  - AI coaching + rubric score: accepted, unverified local model coaching plus
-    concept-based scoring.
-  - Rubric feedback: model unavailable or coaching text did not pass checks.
-  - Skipped: no answer and no local inference.
-- Complete the interview and expand Question feedback. Check the concept
-  indicators, missing concepts, practice scores and improved sample answers.
-- Download the PDF; check that scoring source, details and samples are present.
+Quick scoring (default, leave the optional Hybrid AI checkbox unchecked):
+submits directly to Flask and uses the V5 concept-based rubric. No language
+model wait. Actual network, database and server response times vary.
 
-V5 intentionally uses server-side concept scoring for all new Hybrid answers,
-rather than allowing the small language model to invent a score or generate
-question/sample pairs. The rubric uses authored concept aliases for 25
-technical topics, coding topics, and general HR/behavioral answer-structure
-indicators. It detects some obvious negations and caps simple keyword lists.
-It cannot establish semantic correctness, assess all paraphrases, validate
-code execution, or determine hiring suitability. For older/custom questions
-without a matching rubric, the estimate is limited and uses reference terms.
-Only new results use the rubric; prior V4 results retain their original labels.
+Optional Hybrid AI: attempts brief local coaching within a configured total
+10-second browser-side wait budget including JavaScript loading, model setup
+and generation. A complete accepted response can be saved with the same rubric
+score. If that budget runs out, the worker is terminated and rubric feedback
+is submitted instead. No partial text is saved. The worker has a shorter
+48-token generation limit. The first model download or slow integrated GPU
+may not finish inside this budget, so optional coaching can be less frequent.
+Browser/device stalls and background tab throttling can affect timing; the
+network/server time is additional. Use "Use quick feedback now" to cancel the
+model wait immediately. No OpenAI calls are made by interview routes.
 
-Coaching is still produced by the free on-device model (SmolLM2 360M via WebLLM
-0.2.82). The prompt is shorter. Outputs that are incomplete, generic,
-unrelated by term matching, or not coaching-shaped are rejected; these
-checks are not a factual accuracy guarantee. No partial output is kept on
-timeouts. The user can immediately choose Continue with rubric feedback
-if generation is slow. Long answers over 1800 characters skip inference.
+## Verify
 
-WebGPU and internet for initial model-file downloads are required for local
-coaching. No paid API call is made in Hybrid mode. Responses are saved to
-authenticated interview history as before. Do not include personal details,
-credentials or secrets. If the device hangs or overheats, stop model testing.
+1. Open New interview; confirm no Allow OpenAI checkbox is present.
+2. Start a Technical practice interview with optional Hybrid AI unchecked.
+   Submit a short non-personal practice answer; the next page should not wait
+   for a model. Final results show concept-based scores.
+3. Start another with optional Hybrid AI checked. Submit one answer and verify
+   that coaching waits are bounded and the next question arrives with either
+   Rubric feedback or AI coaching + rubric score.
+4. Existing V5 result/PDF and saved history should remain available.
 
-## Local verification
+## Tests
 
-Run python -m pytest -q and node tests/test_hybrid_worker.mjs.
-23 backend tests passed using SQLite, including five relevant paraphrased
-technical answer checks, irrelevant answers, obvious negation, score limits,
-feedback validation, full interviews, legacy V4 history and PDF generation.
-15 mocked browser worker scenarios passed. Actual WebGPU performance,
-live model quality and production Neon deployment are not tested here.
+25 backend tests passed on SQLite, including forged consent rejection and
+completion of legacy unfinished OpenAI interviews with no external API call.
+15 mocked model-worker tests and 11 fake-clock browser bridge scenarios passed
+(for immediate bypass, valid reply, timeout, timeout including elapsed import
+time, cancel, worker error, no output, and late result rejection).
+Actual Vercel/Neon and WebGPU latency must still be verified by the user.

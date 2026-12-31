@@ -264,15 +264,12 @@ def create_app(config=None):
             settings = {key: request.form.get(key) for key in options}
             if any(value not in options[key] for key, value in settings.items()):
                 abort(400, "Choose one of the listed options for each setting.")
-            # 0 = demo, 1 = OpenAI (consent), 2 = local browser AI.
-            # Browser mode must never make a paid API call.
-            settings["consent"] = 2 if request.form.get("browser_ai") == "yes" else int(
-                request.form.get("consent") == "yes" and bool(app.config["OPENAI_API_KEY"])
-            )
+            # 0 = quick rubric, 2 = optional local coaching. Mode 1 is retired
+            # for interviews, even if an older form submits consent=yes.
+            settings["consent"] = 2 if request.form.get("browser_ai") == "yes" else 0
             resume_context = json.loads(saved["analysis"]) if saved and request.form.get("use_resume") == "yes" else None
             content, source = ai.generate_question(settings, 1, resume_context)
-            if settings["consent"] == 2:
-                source = "Question bank"
+            source = "Question bank"
             with db() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 linked_resume = connection.execute("SELECT id FROM resumes WHERE id=? AND user_id=?",
@@ -289,7 +286,11 @@ def create_app(config=None):
     @app.route("/interview/<int:interview_id>", methods=["GET", "POST"])
     @login_required
     def interview(interview_id):
-        state = own_interview(interview_id)
+        state = dict(own_interview(interview_id))
+        # An old, unfinished OpenAI interview continues in quick rubric mode.
+        # Existing saved results and the original stored consent are unchanged.
+        if state["consent"] == 1:
+            state["consent"] = 0
         if state["completed_at"] is not None:
             return redirect(url_for("result", interview_id=interview_id))
         question = db().execute(
@@ -336,16 +337,13 @@ def create_app(config=None):
             else:
                 previous = {"question": content["prompt"], "answer": body}
                 next_question, next_source = ai.generate_follow_up(state, position + 1, previous, used)
-            if state["consent"] == 2:
-                # Use authored questions with matching rubric concepts. No hallucinated
-                # question/sample pairs or model-generated numbers.
-                next_source = "Question bank"
+            # Every new question is authored and checked with the practice rubric.
+            next_source = "Question bank"
         else:
             entries.append({"question": content, "score": score})
             overall = round(sum(entry["score"] for entry in entries) * 10 / state["total"], 1)
             summary, report_source = ai.generate_personalized_feedback(overall, topic_averages(entries), state["consent"])
-            if state["consent"] == 2:
-                report_source = "Practice summary"
+            report_source = "Practice summary"
         try:
             with db() as connection:
                 answer_id = connection.execute("INSERT INTO answers(question_id,body,language,skipped) VALUES(?,?,?,?) RETURNING id",
