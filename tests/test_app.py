@@ -217,3 +217,92 @@ def test_browser_payload_ignored_in_demo_session(app, client):
     fake = {"topic":"Fake","prompt":"Fake question","hint":"Fake hint","sample":"Fake answer"}
     path = setup(client, browser_question=json.dumps(fake))
     assert b"Fake question" not in client.get(path).data
+
+
+def test_hybrid_coaching_independent_of_optional_score_and_question(app, client, monkeypatch):
+    register(client)
+    app.config["OPENAI_API_KEY"] = "fake-key-must-not-be-used"
+
+    def no_paid_request(*args, **kwargs):
+        raise AssertionError("Hybrid mode must not call paid API")
+
+    monkeypatch.setattr(ai.urllib.request, "urlopen", no_paid_request)
+    path = setup(client, browser_ai="yes", consent="yes")
+    page = client.get(path)
+    assert b"Question bank" in page.data
+    assert b"Local AI coaching runs" in page.data
+    assert b"sample" in page.data
+    first_coaching = "Good start. Explain the abstraction with one small practical example."
+    first_answer = "Abstraction hides implementation details."
+    with app.app_context():
+        question = json.loads(db().execute("SELECT content FROM questions").fetchone()[0])
+        expected_detail, _ = ai.evaluate_answer(question, first_answer, "", "Technical", 2)
+        expected_score = round(sum(expected_detail["criteria"].values()) / 5, 1)
+
+    # Usable prose must survive missing or invalid model numbers.
+    assert post(client, path, {
+        "question_id": question_id(page), "body": first_answer, "action": "submit",
+        "browser_feedback": json.dumps({"coaching": first_coaching,
+                                          "criteria": dict.fromkeys(ai.CRITERIA, 99)})
+    }).location == path
+    next_page = client.get(path)
+    assert b"Question bank" in next_page.data
+    assert b"Previous answer: AI coaching + demo score" in next_page.data
+    with app.app_context():
+        row = db().execute("SELECT score,source,detail FROM feedback").fetchone()
+        assert row["source"] == "AI coaching + demo score"
+        assert row["score"] == expected_score
+        assert json.loads(row["detail"])["coaching"] == first_coaching
+
+    # Five valid model scores and a viable follow-up are accepted independently.
+    next_question = {"topic": "Complexity", "prompt": "How can constant time lookup be achieved?",
+                     "hint": "Think about hashing.", "sample": "Hash maps provide expected constant-time access."}
+    assert post(client, path, {
+        "question_id": question_id(next_page), "body": "A hash map stores key-value pairs.", "action": "submit",
+        "browser_feedback": json.dumps({"coaching": "Correct. Mention what happens when two keys collide.",
+                                          "criteria": dict.fromkeys(ai.CRITERIA, 6)}),
+        "browser_question": json.dumps(next_question)
+    }).location == path
+    page = client.get(path)
+    assert b"Previous answer: AI coaching + AI score" in page.data
+    assert next_question["prompt"].encode() in page.data
+    assert b"Browser AI" in page.data
+
+    # No model output must not masquerade as AI coaching.
+    assert post(client, path, {"question_id": question_id(page), "body": "Hashing provides fast lookup.",
+                                "action": "submit"}).location == path
+    page = client.get(path)
+    assert b"Previous answer: Demo fallback" in page.data
+    assert b"Question bank" in page.data
+    for _ in range(2):
+        assert post(client, path, {"question_id":question_id(client.get(path)),
+                                   "action":"skip"}).location == path
+    result_path = client.get(path).location
+    result = client.get(result_path)
+    assert result.status_code == 200
+    assert b"Browser AI coaching" in result.data
+    assert first_coaching.encode() in result.data
+    assert b"Rule-based demo score" in result.data
+    assert b"AI practice score" in result.data
+    pdf = client.get(result_path + "/pdf")
+    with pymupdf.open(stream=pdf.data, filetype="pdf") as document:
+        text = " ".join(page.get_text() for page in document)
+        assert "Browser AI coaching" in text
+        assert "AI coaching + demo score" in text
+
+
+def test_hybrid_coaching_rejects_invalid_payload():
+    fallback = {"criteria": dict.fromkeys(ai.CRITERIA, 2),
+                "strengths": ["Demo"], "weaknesses": ["Demo"], "suggestions": ["Practice"],
+                "sample": "Sample", "concepts": "Concept", "complexity": "Not applicable."}
+    for raw in (None, "not JSON", "[]", '{"coaching":"short"}',
+                json.dumps({"coaching":"This is valid text but includes an unexpected field.","unknown":1}),
+                json.dumps({"coaching":"This text has a bad control character.\x00"})):
+        assert ai.browser_coaching(raw, fallback) == (fallback, "Demo fallback")
+    for scores in (None, {}, dict.fromkeys(ai.CRITERIA, True), dict.fromkeys(ai.CRITERIA, -1),
+                   dict.fromkeys(ai.CRITERIA, float("nan"))):
+        detail, source = ai.browser_coaching(json.dumps({"coaching":"Review which example shows the key idea.",
+                                                        "criteria": scores}), fallback)
+        assert source == "AI coaching + demo score"
+        assert detail["criteria"] == fallback["criteria"]
+        assert "coaching" not in fallback
