@@ -1,23 +1,18 @@
 /* Bridge from normal Flask forms to opt-in local AI. No API secrets. */
 export function prepareBrowserAI(form, submitter, status) {
   const mode=form.dataset.browserMode;
-  if (!mode) return Promise.resolve();
-  const browserOption=form.querySelector("[name=browser_ai]");
-  if (mode==="setup" && !browserOption?.checked) return Promise.resolve();
+  // The bank gives the first question instantly; skipping also needs no model.
+  if (mode!=="interview" || submitter?.value==="skip") return Promise.resolve();
   const fields=new FormData(form);
-  const skip=submitter?.value==="skip";
-  let context;
-  if (mode==="setup") {
-    context=Object.fromEntries(["role","level","difficulty","kind","total"].map(key=>[key,fields.get(key)]));
-    context.position=1;
-    if (fields.get("use_resume")==="yes") {
-      try {context.skills=JSON.parse(form.dataset.browserSkills||"[]").slice(0,8).map(s=>String(s).slice(0,80));}
-      catch {context.skills=[];}
-    }
-  } else {
-    try {context=JSON.parse(form.dataset.browserContext);}
-    catch {console.error("[Browser AI] Invalid interview context.");return Promise.resolve();}
+  const answer=String(fields.get("body")||"").trim();
+  if (!answer || answer.length>1800) {
+    console.info("[Browser AI] No local coaching: empty or long answer; demo feedback will be used.");
+    return Promise.resolve();
   }
+  let context;
+  try {context=JSON.parse(form.dataset.browserContext);}
+  catch {console.error("[Browser AI] Invalid interview context.");return Promise.resolve();}
+  const skip=false;
   if (!navigator.gpu) {
     status.textContent="WebGPU unavailable; using Demo fallback.";
     console.error("[Browser AI] adapter: WebGPU unavailable.");
@@ -58,6 +53,7 @@ export function prepareBrowserAI(form, submitter, status) {
       if(!received.length && !diagnosticSeen && !skip) console.warn("[Browser AI] No model output; the server may use Demo fallback.");
       if(cancel){cancel.hidden=true;cancel.removeEventListener("click",cancelRun);}
       for (const key of ["browser_question","browser_feedback"]) {
+        form.querySelectorAll('input[type="hidden"][name="'+key+'"]').forEach(input=>input.remove());
         if (results?.[key]) {
           const input=document.createElement("input");
           input.type="hidden";
@@ -69,16 +65,11 @@ export function prepareBrowserAI(form, submitter, status) {
       resolve();
     };
     const cancelRun=()=>{
-      if(mode==="setup" && browserOption) {
-        browserOption.checked=false;
-        const paid=form.querySelector("[name=consent]");
-        if(paid)paid.checked=false;
-      }
       console.info("[Browser AI] Cancelled by user.");
       complete({});
     };
     try{
-      worker=new Worker(new URL("./browser-ai-worker.js?v=3",import.meta.url),{type:"module"});
+      worker=new Worker(new URL("./browser-ai-worker.js?v=4",import.meta.url),{type:"module"});
       worker.onmessage=e=>{
         if( e.data.type==="progress") {
           const stage=String(e.data.stage||lastStage);
@@ -106,14 +97,14 @@ export function prepareBrowserAI(form, submitter, status) {
         fail("Browser worker message could not be read.");
         complete(partial);
       };
-      console.info("[Browser AI] Starting local inference (text generation update v3).");
+      console.info("[Browser AI] Starting local inference (hybrid coaching v4).");
       resetTimeout();
       hardTimeout=setTimeout(()=>{
         fail("Total time limit reached (5 minutes) at "+lastStage+". Last progress: "+lastProgress);
         complete(partial);
       },300000);
       if(cancel){cancel.hidden=false;cancel.addEventListener("click",cancelRun);}
-      worker.postMessage({mode,context,answer:String(fields.get("body")||""),language:fields.get("language")||"",skip});
+      worker.postMessage({mode,context,answer,language:fields.get("language")||"",skip});
     }catch{fail("Could not start local AI worker.");complete({});}
   });
 }

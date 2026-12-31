@@ -38,7 +38,7 @@ document.querySelectorAll("form[data-loading]").forEach(form => {
     status.textContent = form.dataset.loading;
     form.setAttribute("aria-busy", "true");
     const mode = form.dataset.browserMode;
-    const useBrowser = mode === "interview" || (mode === "setup" && form.querySelector("[name=browser_ai]")?.checked);
+    const useBrowser = mode === "interview" && event.submitter?.value !== "skip";
     if (useBrowser) {
       event.preventDefault();
       const submitter = event.submitter;
@@ -49,7 +49,7 @@ document.querySelectorAll("form[data-loading]").forEach(form => {
       // prepare reads form data synchronously after module import; disable editable fields only once it has read them.
       let task;
       try {
-        const module = await import("./browser-ai.js");
+        const module = await import("./browser-ai.js?v=4");
         task = module.prepareBrowserAI(form, submitter, status);
         savedStates.forEach(([element]) => element.disabled = true);
         controls.forEach(button => button.disabled = true);
