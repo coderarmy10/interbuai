@@ -32,6 +32,7 @@ export function prepareBrowserAI(form, submitter, status) {
     let lastProgress="";
     let lastLogged="";
     let diagnosticSeen=false;
+    let partial={};
     const started=Date.now();
     function fail(message) {
       diagnosticSeen=true;
@@ -42,7 +43,7 @@ export function prepareBrowserAI(form, submitter, status) {
       clearTimeout(timeout);
       timeout=setTimeout(()=>{
         fail("Timeout: no progress for 180 seconds at "+lastStage+". Last progress: "+lastProgress);
-        complete({});
+        complete(partial);
       },180000);
     }
     const cancel=form.querySelector(".browser-cancel");
@@ -77,7 +78,7 @@ export function prepareBrowserAI(form, submitter, status) {
       complete({});
     };
     try{
-      worker=new Worker(new URL("./browser-ai-worker.js?v=2",import.meta.url),{type:"module"});
+      worker=new Worker(new URL("./browser-ai-worker.js?v=3",import.meta.url),{type:"module"});
       worker.onmessage=e=>{
         if( e.data.type==="progress") {
           const stage=String(e.data.stage||lastStage);
@@ -94,21 +95,22 @@ export function prepareBrowserAI(form, submitter, status) {
         if(e.data.type==="diagnostic") {
           fail(e.data.stage+": "+e.data.message+" ("+e.data.errorType+")");
         }
-        if(e.data.type==="result")complete(e.data.results);
+        if(e.data.type==="partial") partial={...partial,...e.data.results};
+        if(e.data.type==="result")complete({...partial,...e.data.results});
       };
       worker.onerror=()=>{
         fail("Worker failed at "+lastStage+". Check browser compatibility and network.");
-        complete({});
+        complete(partial);
       };
       worker.onmessageerror=()=>{
         fail("Browser worker message could not be read.");
-        complete({});
+        complete(partial);
       };
-      console.info("[Browser AI] Starting local inference (diagnostic update v2).");
+      console.info("[Browser AI] Starting local inference (text generation update v3).");
       resetTimeout();
       hardTimeout=setTimeout(()=>{
         fail("Total time limit reached (5 minutes) at "+lastStage+". Last progress: "+lastProgress);
-        complete({});
+        complete(partial);
       },300000);
       if(cancel){cancel.hidden=false;cancel.addEventListener("click",cancelRun);}
       worker.postMessage({mode,context,answer:String(fields.get("body")||""),language:fields.get("language")||"",skip});
