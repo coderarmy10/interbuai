@@ -49,7 +49,7 @@ document.querySelectorAll("form[data-loading]").forEach(form => {
       // prepare reads form data synchronously after module import; disable editable fields only once it has read them.
       let task;
       try {
-        const module = await import("./browser-ai.js?v=4");
+        const module = await import("./browser-ai.js?v=5");
         task = module.prepareBrowserAI(form, submitter, status);
         savedStates.forEach(([element]) => element.disabled = true);
         controls.forEach(button => button.disabled = true);

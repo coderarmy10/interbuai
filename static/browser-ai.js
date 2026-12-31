@@ -6,7 +6,7 @@ export function prepareBrowserAI(form, submitter, status) {
   const fields=new FormData(form);
   const answer=String(fields.get("body")||"").trim();
   if (!answer || answer.length>1800) {
-    console.info("[Browser AI] No local coaching: empty or long answer; demo feedback will be used.");
+    console.info("[Browser AI] No local coaching: empty or long answer; rubric feedback will be used.");
     return Promise.resolve();
   }
   let context;
@@ -14,7 +14,7 @@ export function prepareBrowserAI(form, submitter, status) {
   catch {console.error("[Browser AI] Invalid interview context.");return Promise.resolve();}
   const skip=false;
   if (!navigator.gpu) {
-    status.textContent="WebGPU unavailable; using Demo fallback.";
+    status.textContent="WebGPU unavailable; using rubric feedback.";
     console.error("[Browser AI] adapter: WebGPU unavailable.");
     return Promise.resolve();
   }
@@ -27,7 +27,7 @@ export function prepareBrowserAI(form, submitter, status) {
     let lastProgress="";
     let lastLogged="";
     let diagnosticSeen=false;
-    let partial={};
+    
     const started=Date.now();
     function fail(message) {
       diagnosticSeen=true;
@@ -38,7 +38,7 @@ export function prepareBrowserAI(form, submitter, status) {
       clearTimeout(timeout);
       timeout=setTimeout(()=>{
         fail("Timeout: no progress for 180 seconds at "+lastStage+". Last progress: "+lastProgress);
-        complete(partial);
+        complete({});
       },180000);
     }
     const cancel=form.querySelector(".browser-cancel");
@@ -48,11 +48,11 @@ export function prepareBrowserAI(form, submitter, status) {
       clearTimeout(timeout);
       clearTimeout(hardTimeout);
       worker?.terminate();
-      const received=Object.keys(results||{}).filter(k=>["browser_question","browser_feedback"].includes(k));
+      const received=Object.keys(results||{}).filter(k=>["browser_feedback"].includes(k));
       console.info("[Browser AI] Completed in "+Math.round((Date.now()-started)/1000)+"s; output fields: "+(received.join(", ")||"none"));
-      if(!received.length && !diagnosticSeen && !skip) console.warn("[Browser AI] No model output; the server may use Demo fallback.");
+      if(!received.length && !diagnosticSeen && !skip) console.warn("[Browser AI] No model output; the server will use rubric feedback.");
       if(cancel){cancel.hidden=true;cancel.removeEventListener("click",cancelRun);}
-      for (const key of ["browser_question","browser_feedback"]) {
+      for (const key of ["browser_feedback"]) {
         form.querySelectorAll('input[type="hidden"][name="'+key+'"]').forEach(input=>input.remove());
         if (results?.[key]) {
           const input=document.createElement("input");
@@ -69,7 +69,7 @@ export function prepareBrowserAI(form, submitter, status) {
       complete({});
     };
     try{
-      worker=new Worker(new URL("./browser-ai-worker.js?v=4",import.meta.url),{type:"module"});
+      worker=new Worker(new URL("./browser-ai-worker.js?v=5",import.meta.url),{type:"module"});
       worker.onmessage=e=>{
         if( e.data.type==="progress") {
           const stage=String(e.data.stage||lastStage);
@@ -86,22 +86,22 @@ export function prepareBrowserAI(form, submitter, status) {
         if(e.data.type==="diagnostic") {
           fail(e.data.stage+": "+e.data.message+" ("+e.data.errorType+")");
         }
-        if(e.data.type==="partial") partial={...partial,...e.data.results};
-        if(e.data.type==="result")complete({...partial,...e.data.results});
+        
+        if(e.data.type==="result")complete(e.data.results);
       };
       worker.onerror=()=>{
         fail("Worker failed at "+lastStage+". Check browser compatibility and network.");
-        complete(partial);
+        complete({});
       };
       worker.onmessageerror=()=>{
         fail("Browser worker message could not be read.");
-        complete(partial);
+        complete({});
       };
-      console.info("[Browser AI] Starting local inference (hybrid coaching v4).");
+      console.info("[Browser AI] Starting local inference (hybrid coaching v5).");
       resetTimeout();
       hardTimeout=setTimeout(()=>{
         fail("Total time limit reached (5 minutes) at "+lastStage+". Last progress: "+lastProgress);
-        complete(partial);
+        complete({});
       },300000);
       if(cancel){cancel.hidden=false;cancel.addEventListener("click",cancelRun);}
       worker.postMessage({mode,context,answer,language:fields.get("language")||"",skip});
