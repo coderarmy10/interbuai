@@ -184,26 +184,24 @@ def test_browser_ai_session_and_fallback(app, client, monkeypatch):
              "hint":"Think about memory offsets.", "sample":"Indexing allows direct access."}
     path = setup(client, browser_ai="yes", consent="yes", browser_question=json.dumps(first))
     page = client.get(path)
-    assert b"Browser AI" in page.data and first["prompt"].encode() in page.data
+    assert b"Question bank" in page.data and first["prompt"].encode() not in page.data
     assert b'data-browser-mode="interview"' in page.data
-    detail = {"criteria": dict.fromkeys(ai.CRITERIA, 7), "strengths":["Correct"],
-              "weaknesses":["Could add detail"], "suggestions":["Use an example"],
-              "sample":"An index identifies an element.", "concepts":"Indexing", "complexity":"Not applicable."}
+    detail = {"coaching":"Your answer addresses Python iterators. Add how StopIteration works.",
+              "criteria": dict.fromkeys(ai.CRITERIA, 10)}
     next_q = {"topic":"Stacks","prompt":"Explain a stack.","hint":"Think LIFO.","sample":"Last in, first out."}
-    response = post(client, path, {"question_id":question_id(page),"body":"Arrays support direct indexing.",
+    response = post(client, path, {"question_id":question_id(page),"body":"Iterators use iter and next.",
                  "browser_feedback":json.dumps(detail),"browser_question":json.dumps(next_q)})
     assert response.location == path
-    assert next_q["prompt"].encode() in client.get(path).data
+    assert next_q["prompt"].encode() not in client.get(path).data
     with app.app_context():
         assert db().execute("SELECT consent FROM interviews").fetchone()[0] == 2
-        row = db().execute("SELECT score,source FROM feedback").fetchone()
-        assert row["score"] == 7 and row["source"] == "Browser AI"
-    # Invalid scores and missing questions must yield demo fallback.
-    detail["criteria"][ai.CRITERIA[0]] = 99
-    response = post(client, path, {"question_id":question_id(client.get(path)), "body":"A stack is LIFO.",
-                                  "browser_feedback":json.dumps(detail)})
+        row = db().execute("SELECT score,source,detail FROM feedback").fetchone()
+        assert row["score"] < 10 and row["source"] == "AI coaching + rubric score"
+        assert json.loads(row["detail"])["rubric_version"] == 5
+    response = post(client, path, {"question_id":question_id(client.get(path)), "body":"Hash tables use hashing.",
+                                   "browser_feedback":json.dumps({"coaching":"Your answer explains"})})
     assert response.location == path
-    assert b"Demo fallback" in client.get(path).data
+    assert b"Rubric feedback" in client.get(path).data
     for i in range(3):
         assert post(client, path, {"question_id":question_id(client.get(path)), "action":"skip"}).location == path
     result = client.get(path)
@@ -232,14 +230,14 @@ def test_hybrid_coaching_independent_of_optional_score_and_question(app, client,
     assert b"Question bank" in page.data
     assert b"Local AI coaching runs" in page.data
     assert b"sample" in page.data
-    first_coaching = "Good start. Explain the abstraction with one small practical example."
-    first_answer = "Abstraction hides implementation details."
+    first_coaching = "Your answer should explain Python iterators. Add a practical example using next."
+    first_answer = "Python iterators use iter and next to produce items lazily."
     with app.app_context():
         question = json.loads(db().execute("SELECT content FROM questions").fetchone()[0])
         expected_detail, _ = ai.evaluate_answer(question, first_answer, "", "Technical", 2)
         expected_score = round(sum(expected_detail["criteria"].values()) / 5, 1)
 
-    # Usable prose must survive missing or invalid model numbers.
+    # Usable prose survives; model numbers are never used.
     assert post(client, path, {
         "question_id": question_id(page), "body": first_answer, "action": "submit",
         "browser_feedback": json.dumps({"coaching": first_coaching,
@@ -247,14 +245,14 @@ def test_hybrid_coaching_independent_of_optional_score_and_question(app, client,
     }).location == path
     next_page = client.get(path)
     assert b"Question bank" in next_page.data
-    assert b"Previous answer: AI coaching + demo score" in next_page.data
+    assert b"Previous answer: AI coaching + rubric score" in next_page.data
     with app.app_context():
         row = db().execute("SELECT score,source,detail FROM feedback").fetchone()
-        assert row["source"] == "AI coaching + demo score"
+        assert row["source"] == "AI coaching + rubric score"
         assert row["score"] == expected_score
         assert json.loads(row["detail"])["coaching"] == first_coaching
 
-    # Five valid model scores and a viable follow-up are accepted independently.
+    # Even valid model scores and candidate questions are ignored.
     next_question = {"topic": "Complexity", "prompt": "How can constant time lookup be achieved?",
                      "hint": "Think about hashing.", "sample": "Hash maps provide expected constant-time access."}
     assert post(client, path, {
@@ -264,15 +262,15 @@ def test_hybrid_coaching_independent_of_optional_score_and_question(app, client,
         "browser_question": json.dumps(next_question)
     }).location == path
     page = client.get(path)
-    assert b"Previous answer: AI coaching + AI score" in page.data
-    assert next_question["prompt"].encode() in page.data
-    assert b"Browser AI" in page.data
+    assert b"Previous answer: AI coaching + rubric score" in page.data
+    assert next_question["prompt"].encode() not in page.data
+    assert b"Question bank" in page.data
 
     # No model output must not masquerade as AI coaching.
     assert post(client, path, {"question_id": question_id(page), "body": "Hashing provides fast lookup.",
                                 "action": "submit"}).location == path
     page = client.get(path)
-    assert b"Previous answer: Demo fallback" in page.data
+    assert b"Previous answer: Rubric feedback" in page.data
     assert b"Question bank" in page.data
     for _ in range(2):
         assert post(client, path, {"question_id":question_id(client.get(path)),
@@ -282,13 +280,14 @@ def test_hybrid_coaching_independent_of_optional_score_and_question(app, client,
     assert result.status_code == 200
     assert b"Browser AI coaching" in result.data
     assert first_coaching.encode() in result.data
-    assert b"Rule-based demo score" in result.data
-    assert b"AI practice score" in result.data
+    assert b"Concept-based practice score" in result.data
+    assert b"Concept coverage" in result.data
+    assert b"AI practice score" not in result.data
     pdf = client.get(result_path + "/pdf")
     with pymupdf.open(stream=pdf.data, filetype="pdf") as document:
         text = " ".join(page.get_text() for page in document)
         assert "Browser AI coaching" in text
-        assert "AI coaching + demo score" in text
+        assert "AI coaching + rubric score" in text
 
 
 def test_hybrid_coaching_rejects_invalid_payload():
@@ -298,11 +297,34 @@ def test_hybrid_coaching_rejects_invalid_payload():
     for raw in (None, "not JSON", "[]", '{"coaching":"short"}',
                 json.dumps({"coaching":"This is valid text but includes an unexpected field.","unknown":1}),
                 json.dumps({"coaching":"This text has a bad control character.\x00"})):
-        assert ai.browser_coaching(raw, fallback) == (fallback, "Demo fallback")
+        assert ai.browser_coaching(raw, fallback) == (fallback, "Rubric feedback")
     for scores in (None, {}, dict.fromkeys(ai.CRITERIA, True), dict.fromkeys(ai.CRITERIA, -1),
-                   dict.fromkeys(ai.CRITERIA, float("nan"))):
+                   dict.fromkeys(ai.CRITERIA, float("nan")), dict.fromkeys(ai.CRITERIA, 10)):
         detail, source = ai.browser_coaching(json.dumps({"coaching":"Review which example shows the key idea.",
                                                         "criteria": scores}), fallback)
-        assert source == "AI coaching + demo score"
+        assert source == "AI coaching + rubric score"
         assert detail["criteria"] == fallback["criteria"]
         assert "coaching" not in fallback
+
+
+def test_saved_v4_history_remains_readable(app, client):
+    register(client)
+    path = setup(client, browser_ai="yes")
+    for position in range(5):
+        page = client.get(path)
+        post(client,path,{"question_id": question_id(page), "body":"A practice answer about a hash table."})
+    result = client.get(path).location
+    with app.app_context():
+        row = db().execute("SELECT answer_id, detail FROM feedback ORDER BY answer_id LIMIT 1").fetchone()
+        detail = json.loads(row["detail"])
+        detail.pop("rubric_version")
+        detail["coaching"] = "Legacy saved coaching from V4."
+        db().execute("UPDATE feedback SET source=?,detail=? WHERE answer_id=?",
+                     ("AI coaching + demo score",json.dumps(detail),row["answer_id"]))
+        db().commit()
+    response = client.get(result)
+    assert response.status_code == 200
+    assert b"AI coaching + demo score" in response.data
+    assert b"Rule-based demo score" in response.data
+    assert b"Legacy saved coaching from V4" in response.data
+    assert client.get(result + "/pdf").status_code == 200

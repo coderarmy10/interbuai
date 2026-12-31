@@ -27,35 +27,34 @@ async function run({text=coaching,mode="interview",position=1,body=answer,skip=f
   return {events,calls,result:JSON.parse(JSON.stringify(events.at(-1).results))};
 }
 
+let count=0;
 let t=await run({mode:"setup"});
-assert.equal(t.calls.length,0);
-t=await run({skip:true});assert.equal(t.calls.length,0);
-t=await run({body:"x".repeat(1801)});assert.equal(t.calls.length,0);
+assert.equal(t.calls.length,0);count++;
+t=await run({skip:true});assert.equal(t.calls.length,0);count++;
+t=await run({body:"x".repeat(1801)});assert.equal(t.calls.length,0);count++;
 t=await run();
 assert.equal(t.calls.length,1);assert(!("response_format" in t.calls[0]));
 assert.equal(t.result.browser_feedback.coaching,coaching);
 assert(!t.result.browser_feedback.criteria);
-t=await run({text:coaching+"\nSCORES: 8,7,6,9,5"});
-assert.equal(t.result.browser_feedback.criteria["Technical accuracy"],8);
-assert.equal(t.result.browser_feedback.criteria["Problem-solving approach"],5);
-t=await run({text:coaching+"\nSCORES: 99,7,6,9,5"});
-assert(t.result.browser_feedback && !t.result.browser_feedback.criteria);
-t=await run({text:"SCORES: 8,7,6,9,5\n"+coaching});
-assert.equal(t.result.browser_feedback.coaching,coaching);
-assert.equal(t.result.browser_feedback.criteria["Technical accuracy"],8);
-t=await run({position:2,text:coaching+"\nNEXT QUESTION: What is the difference between an array and a list?\nNEXT SAMPLE: Arrays use indexing; list implementations can differ."});
-assert.equal(t.calls.length,1);
-assert(t.result.browser_feedback && t.result.browser_question);
-assert(!t.result.browser_question.prompt.includes("Arrays use indexing"));
-t=await run({position:2,text:coaching+"\nNEXT QUESTION: How do arrays store elements?\nNEXT SAMPLE: Indexed slots."});
-assert(t.result.browser_feedback && !t.result.browser_question);
-t=await run({position:2,text:coaching+"\nNEXT QUESTION: What is a stack?"});
-assert(t.result.browser_feedback && !t.result.browser_question);
-t=await run({text:answer});assert(!t.result.browser_feedback);
-t=await run({text:"SCORES: 9,9,9,9,9"});assert(!t.result.browser_feedback);
-t=await run({text:JSON.stringify({feedback:coaching,scores:[1,2,3,4,5]})});
-assert.equal(t.result.browser_feedback.coaching,coaching);
-assert.equal(t.result.browser_feedback.criteria["Problem-solving approach"],5);
+assert(!t.events.some(e=>e.type==="partial"));count++;
+t=await run({text:"COACHING: "+coaching});
+assert.equal(t.result.browser_feedback.coaching,coaching);count++;
+for(const text of [
+  coaching+" You should also",
+  "Partial model response: "+coaching,
+  coaching+"\nSCORES: 8,7,6,9,5",
+  coaching+"\nNEXT QUESTION: What is a stack?",
+  answer,
+  "An array stores elements in indexed positions.",
+  "Your answer is correct. Add an example of a rectangle.",
+  "SCORES: 9,9,9,9,9",
+  JSON.stringify({feedback:coaching,scores:[1,2,3,4,5]}),
+]){
+  t=await run({text});
+  assert(!t.result.browser_feedback, "Should reject: "+text);
+  assert(!t.result.browser_question);
+  count++;
+}
 t=await run({fail:true});assert(!t.result.browser_feedback);
-assert(!JSON.stringify(t.events).includes("secret-token"));
-console.log("14 mocked hybrid worker scenarios passed.");
+assert(!JSON.stringify(t.events).includes("secret-token"));count++;
+console.log(count+" mocked hybrid worker scenarios passed.");
