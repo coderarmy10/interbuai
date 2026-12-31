@@ -42,21 +42,31 @@ document.querySelectorAll("form[data-loading]").forEach(form => {
     if (useBrowser) {
       event.preventDefault();
       const submitter = event.submitter;
+      form.querySelectorAll('input[type="hidden"][name="browser_feedback"]').forEach(input=>input.remove());
       const controls = Array.from(form.querySelectorAll("button[type=submit], button:not([type])"));
       // Keep answer/settings consistent with the generated feedback while the model is running.
       const editable = Array.from(form.querySelectorAll("select,textarea,input[type=checkbox]"));
       const savedStates = editable.map(element => [element,element.disabled]);
       // prepare reads form data synchronously after module import; disable editable fields only once it has read them.
-      let task;
+      let task, importTimeout;
+      const deadline=Date.now()+10000;
+      controls.forEach(button => button.disabled = true);
+      // Include the JavaScript module load in the same 10 second budget.
+      // A stalled import falls back to the normal form POST.
       try {
-        const module = await import("./browser-ai.js?v=5");
-        task = module.prepareBrowserAI(form, submitter, status);
+        const module = await Promise.race([
+          import("./browser-ai.js?v=5.1"),
+          new Promise((_, reject)=>{importTimeout=setTimeout(()=>reject(new Error("Coaching load timeout")),10000);})
+        ]);
+        clearTimeout(importTimeout);
+        task = module.prepareBrowserAI(form, submitter, status, deadline);
         savedStates.forEach(([element]) => element.disabled = true);
         controls.forEach(button => button.disabled = true);
         await task;
       } catch {
         // Fall back to the original, server-side practice session.
       } finally {
+        clearTimeout(importTimeout);
         savedStates.forEach(([element,disabled]) => element.disabled = disabled);
         controls.forEach(button => button.disabled = false);
       }

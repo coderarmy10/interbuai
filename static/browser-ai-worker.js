@@ -81,9 +81,9 @@ async function generateCoaching(context,answer,language) {
   const chunks=await brain.chat.completions.create({
     messages:[
       {role:"system",content:SYSTEM},
-      {role:"user",content:"Practice reference data: "+JSON.stringify(reference)+"\nGive ONE or TWO short complete sentences about the student's answer. Start with 'Your answer' or 'Add'. Mention a specific improvement. No sample solution, no scores, no next question."}
+      {role:"user",content:"Practice reference data: "+JSON.stringify(reference)+"\nGive one short complete coaching sentence (at most 20 words). Start with 'Add' or 'Your answer'. Identify one specific improvement. No scores or next question."}
     ],
-    stream:true,temperature:0.1,max_tokens:96
+    stream:true,temperature:0.1,max_tokens:48
   });
   let text="",lastReported=0;
   for await(const chunk of chunks) {
