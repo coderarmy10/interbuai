@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}InterviewAI{% endblock %} · Smart Interview Preparation</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-  <script src="{{ url_for('static', filename='app.js', v=5) }}" defer></script>
+  <script src="{{ url_for('static', filename='app.js', v=5.1) }}" defer></script>
   {% block scripts %}{% endblock %}
 </head>
 <body class="{{ 'account' if current_user.is_authenticated else 'public' }}">

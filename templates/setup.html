@@ -14,9 +14,8 @@
       {% endfor %}
     </div>
     {% if saved %}<label class="check"><input type="checkbox" name="use_resume" value="yes"> Tailor questions using saved resume skills</label>{% endif %}
-    <label class="check"><input type="checkbox" name="browser_ai" value="yes" id="browser-ai-option"> Use free Hybrid AI (local coaching, no API key)</label>
-    <small class="muted">Start instantly with reviewed questions from the practice bank. Concept-based scoring checks matching ideas and common synonyms; it cannot verify correctness. After a short answer, a small model on your device attempts brief coaching. Incomplete or unusable output is discarded. The first answer may take longer while model files download. WebGPU is required for local coaching. Answers over 1,800 characters use rubric feedback. Answers and feedback are saved to your private interview history. Use age-appropriate, fictional or non-personal practice examples. All feedback is unverified practice material.</small>
-    {% if ai_enabled %}<label class="check"><input type="checkbox" name="consent" value="yes"> Allow OpenAI to receive this interview’s settings, selected resume skills, and answers for coaching. Use sample data or remove personal details from answers.</label>{% endif %}
+    <label class="check"><input type="checkbox" name="browser_ai" value="yes" id="browser-ai-option"> Use free Hybrid AI (optional local coaching)</label>
+    <small class="muted">Quick scoring is the default. If selected, local AI attempts coaching for up to 10 seconds per answer; then practice feedback continues without waiting for the model. WebGPU is required, and the first model download may not finish in time. Answers and feedback are saved to your private interview history. Use fictional or non-personal practice examples. Concept scores and AI coaching are approximate, not verified correctness.</small>
     <button class="button">Begin interview <span aria-hidden="true">↗</span></button><span class="loading muted" role="status"></span>
   </form>
   <aside class="panel">
