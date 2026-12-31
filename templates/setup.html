@@ -3,7 +3,7 @@
 {% block body %}
 <header class="page-head"><h1>New interview</h1><p>Set up practice for your target role.</p></header>
 <div class="detail-grid">
-  <form class="panel form-card" method="post" data-loading="Preparing your first question…">
+  <form class="panel form-card" method="post" data-loading="Preparing your first question…" data-browser-mode="setup" data-browser-skills='{{ browser_skills|tojson }}' >
     {{ csrf() }}
     <div class="form-grid">
       {% for key, choices in options.items() %}
@@ -14,8 +14,11 @@
       {% endfor %}
     </div>
     {% if saved %}<label class="check"><input type="checkbox" name="use_resume" value="yes"> Tailor questions using saved resume skills</label>{% endif %}
+    <label class="check"><input type="checkbox" name="browser_ai" value="yes" id="browser-ai-option"> Use free Browser AI (experimental, no API key)</label>
+    <small class="muted">Runs a small model on your device. The first use downloads model files and needs WebGPU. Generation may take several minutes on integrated graphics; long answers may use demo scoring. Answers and generated feedback are still saved to your private interview history. Scores are unverified practice estimates. If the model cannot run, the interview uses Demo fallback. Use an age-appropriate, fictional or non-personal practice example.</small>
     {% if ai_enabled %}<label class="check"><input type="checkbox" name="consent" value="yes"> Allow OpenAI to receive this interview’s settings, selected resume skills, and answers for coaching. Use sample data or remove personal details from answers.</label>{% endif %}
     <button class="button">Begin interview <span aria-hidden="true">↗</span></button><span class="loading muted" role="status"></span>
+    <button type="button" class="secondary browser-cancel" hidden>Continue in Demo mode</button>
   </form>
   <aside class="panel">
     <span class="tile-icon">◷</span><h2>Session format</h2>

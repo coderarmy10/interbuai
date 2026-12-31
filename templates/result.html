@@ -4,7 +4,7 @@
 <header class="page-head split"><div><h1>Interview result</h1><p>{{ state.role }} · {{ state.kind }} · {{ state.difficulty }}</p></div><a class="button" href="{{ url_for('pdf_report', interview_id=state.id) }}">Download PDF <span aria-hidden="true">↓</span></a></header>
 <section class="panel result-banner">
   <div class="score-ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" class="track" stroke-width="8"/><circle cx="60" cy="60" r="52" fill="none" class="fill" stroke-width="8" pathLength="100" stroke-dasharray="{{ report.score }} 100" transform="rotate(-90 60 60)"/></svg><div><b>{{ '%g'|format(report.score) }}</b><small>/ 100</small></div></div>
-  <div><span class="pill">{{ report.source }}</span><h2>Overall performance</h2><p>{{ summary.overview }}</p><p>Scores are approximate practice feedback. They have no role in hiring decisions.</p></div>
+  <div><span class="pill">{{ report.source }}</span><h2>Overall performance</h2><p>{{ summary.overview }}</p><p>Scores are approximate practice feedback. They have no role in hiring decisions.{% if state.consent == 2 %} Browser AI scores are generated on the user’s device and are unverified; the roadmap uses the saved practice scores.{% endif %}</p></div>
 </section>
 <div class="detail-grid result-details">
   <section class="panel"><h2>Question feedback</h2>

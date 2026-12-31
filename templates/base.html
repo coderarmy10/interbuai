@@ -21,7 +21,7 @@
       {% endfor %}
     </nav>
     <div class="side-foot">
-      <span class="mode"><i></i>{{ 'AI available' if ai_enabled else 'Demo mode' }}</span>
+      <span class="mode"><i></i>Browser AI · Demo available</span>
       <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="quiet">Sign out</button></form>
     </div>
   </aside>
