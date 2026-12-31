@@ -45,9 +45,22 @@ def valid(value, schema):
     return False
 
 
+def browser_output(raw, schema, fallback, fallback_source):
+    """Treat browser-submitted AI output as untrusted practice material."""
+    if not raw or len(raw) > 16000:
+        return fallback, fallback_source
+    try:
+        value = json.loads(raw)
+        if valid(value, schema):
+            return value, "Browser AI"
+    except (ValueError, TypeError, RecursionError):
+        pass
+    return fallback, fallback_source
+
+
 def generate(task, data, schema, fallback, consent):
     key = current_app.config["OPENAI_API_KEY"]
-    if not consent or not key:
+    if consent != 1 or not key:
         return fallback, "Demo"
     payload = {
         "model": current_app.config["OPENAI_MODEL"],

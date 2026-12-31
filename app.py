@@ -114,9 +114,25 @@ def create_app(config=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"
+        # Browser inference loads version-pinned JavaScript and public model assets.
+        # Leave the stricter existing policy on every other page.
+        browser_runtime = request.endpoint in ("setup", "interview") or (
+            request.endpoint == "static" and request.view_args
+            and request.view_args.get("filename") == "browser-ai-worker.js"
+        )
+        script_policy = "script-src 'self' https://cdn.jsdelivr.net"
+        if browser_runtime:
+            script_policy += " 'wasm-unsafe-eval'"
+        model_policy = (
+            "worker-src 'self'; connect-src 'self' https://cdn.jsdelivr.net "
+            "https://huggingface.co https://*.huggingface.co https://*.hf.co "
+            "https://*.xethub.hf.co https://raw.githubusercontent.com "
+            "https://github.com https://*.githubusercontent.com; "
+        ) if browser_runtime else ""
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; "
-            "img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            f"default-src 'self'; {script_policy}; style-src 'self'; "
+            + model_policy
+            + "img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         )
         if request.endpoint != "static":
             response.headers["Cache-Control"] = "no-store"
@@ -248,9 +264,17 @@ def create_app(config=None):
             settings = {key: request.form.get(key) for key in options}
             if any(value not in options[key] for key, value in settings.items()):
                 abort(400, "Choose one of the listed options for each setting.")
-            settings["consent"] = request.form.get("consent") == "yes" and bool(app.config["OPENAI_API_KEY"])
+            # 0 = demo, 1 = OpenAI (consent), 2 = local browser AI.
+            # Browser mode must never make a paid API call.
+            settings["consent"] = 2 if request.form.get("browser_ai") == "yes" else int(
+                request.form.get("consent") == "yes" and bool(app.config["OPENAI_API_KEY"])
+            )
             resume_context = json.loads(saved["analysis"]) if saved and request.form.get("use_resume") == "yes" else None
             content, source = ai.generate_question(settings, 1, resume_context)
+            if settings["consent"] == 2:
+                content, source = ai.browser_output(
+                    request.form.get("browser_question"), ai.QUESTION, content, "Demo fallback"
+                )
             with db() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 linked_resume = connection.execute("SELECT id FROM resumes WHERE id=? AND user_id=?",
@@ -261,7 +285,8 @@ def create_app(config=None):
                 """, (current_user.id, settings["role"], settings["level"], settings["difficulty"], settings["kind"], int(settings["total"]), int(settings["consent"]), linked_resume["id"] if linked_resume else None, int(time.time()))).fetchone()["id"]
                 insert_question(connection, interview_id, 1, content, source)
             return redirect(url_for("interview", interview_id=interview_id))
-        return render_template("setup.html", options=options, saved=saved)
+        return render_template("setup.html", options=options, saved=saved,
+                               browser_skills=json.loads(saved["analysis"]).get("skills", []) if saved else [])
 
     @app.route("/interview/<int:interview_id>", methods=["GET", "POST"])
     @login_required
@@ -287,6 +312,10 @@ def create_app(config=None):
             return render_template("interview.html", state=state, question=question, content=content,
                                    languages=LANGUAGES, draft=body[:8000], selected_language=language), 400
         detail, source = ai.evaluate_answer(content, body, language, state["kind"], state["consent"], skipped)
+        if state["consent"] == 2 and not skipped:
+            detail, source = ai.browser_output(
+                request.form.get("browser_feedback"), ai.EVALUATION, detail, "Demo fallback"
+            )
         score = round(sum(detail["criteria"].values()) / len(ai.CRITERIA), 1)
         position = question["position"]
         entries = results(interview_id)
@@ -302,10 +331,20 @@ def create_app(config=None):
             else:
                 previous = {"question": content["prompt"], "answer": body}
                 next_question, next_source = ai.generate_follow_up(state, position + 1, previous, used)
+            if state["consent"] == 2:
+                candidate, candidate_source = ai.browser_output(
+                    request.form.get("browser_question"), ai.QUESTION, next_question, "Demo fallback"
+                )
+                if candidate["prompt"].strip().casefold() not in {q.strip().casefold() for q in used}:
+                    next_question, next_source = candidate, candidate_source
+                else:
+                    next_source = "Demo fallback"
         else:
             entries.append({"question": content, "score": score})
             overall = round(sum(entry["score"] for entry in entries) * 10 / state["total"], 1)
             summary, report_source = ai.generate_personalized_feedback(overall, topic_averages(entries), state["consent"])
+            if state["consent"] == 2:
+                report_source = "Practice summary"
         try:
             with db() as connection:
                 answer_id = connection.execute("INSERT INTO answers(question_id,body,language,skipped) VALUES(?,?,?,?) RETURNING id",
