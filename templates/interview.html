@@ -6,6 +6,10 @@
 <section class="panel interview-panel">
   <div class="split"><strong>Question {{ question.position }} of {{ state.total }}</strong><span class="pill">{{ question.source }}</span></div>
   <progress max="{{ state.total }}" value="{{ question.position }}" aria-label="Interview progress"></progress>
+  {% if state.consent == 2 %}
+    {% if previous_feedback %}<p class="muted">Previous answer: {{ previous_feedback }}. Open the final result to read the feedback.</p>
+    {% else %}<p class="muted">Hybrid AI: question bank for an instant start. Local AI coaching runs when you submit an answer.</p>{% endif %}
+  {% endif %}
   <p class="eyebrow">{{ content.topic }}</p>
   <h2 id="question-text" class="preserve">{{ content.prompt }}</h2>
   <div class="actions voice-controls" hidden id="speech-controls">
@@ -13,7 +17,7 @@
     <button type="button" class="secondary" id="mute" aria-pressed="false">Mute playback</button>
   </div>
   {% if state.kind == 'Coding' %}<details><summary>Show hint</summary><p>{{ content.hint }}</p></details>{% endif %}
-  <form method="post" class="answer-form" data-loading="Preparing the next screen…" {% if state.consent == 2 %}data-browser-mode="interview" data-browser-context='{{ {"role":state.role,"level":state.level,"difficulty":state.difficulty,"kind":state.kind,"position":question.position,"total":state.total,"question":content.prompt}|tojson }}'{% endif %}>
+  <form method="post" class="answer-form" data-loading="Preparing the next screen…" {% if state.consent == 2 %}data-browser-mode="interview" data-browser-context='{{ {"role":state.role,"level":state.level,"difficulty":state.difficulty,"kind":state.kind,"position":question.position,"total":state.total,"question":content.prompt,"sample":content.sample}|tojson }}'{% endif %}>
     {{ csrf() }}<input type="hidden" name="question_id" value="{{ question.id }}">
     {% if state.kind == 'Coding' %}
     <label for="language">Language</label><select id="language" name="language">{% for language in languages %}<option {{ 'selected' if language == selected_language }}>{{ language }}</option>{% endfor %}</select>
@@ -32,7 +36,7 @@
       <button class="button secondary" name="action" value="skip" formnovalidate>Skip question</button>
     </div>
     <span class="loading muted" role="status"></span>
-    {% if state.consent == 2 %}<button type="button" class="secondary browser-cancel" hidden>Continue without browser AI for this step</button>{% endif %}
+    {% if state.consent == 2 %}<button type="button" class="secondary browser-cancel" hidden>Continue with demo feedback for this answer</button>{% endif %}
   </form>
 </section>
 {% endblock %}
