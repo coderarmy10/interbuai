@@ -272,9 +272,7 @@ def create_app(config=None):
             resume_context = json.loads(saved["analysis"]) if saved and request.form.get("use_resume") == "yes" else None
             content, source = ai.generate_question(settings, 1, resume_context)
             if settings["consent"] == 2:
-                content, source = ai.browser_output(
-                    request.form.get("browser_question"), ai.QUESTION, content, "Question bank"
-                )
+                source = "Question bank"
             with db() as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 linked_resume = connection.execute("SELECT id FROM resumes WHERE id=? AND user_id=?",
@@ -319,9 +317,10 @@ def create_app(config=None):
             flash("Enter an answer of up to 8,000 characters or use Skip.", "error")
             return render_template("interview.html", state=state, question=question, content=content,
                                    languages=LANGUAGES, draft=body[:8000], selected_language=language), 400
-        detail, source = ai.evaluate_answer(content, body, language, state["kind"], state["consent"], skipped)
+        detail, source = ai.evaluate_answer(content, body, language, state["kind"], state["consent"], skipped,
+                                            curated=question["source"] in ("Demo", "Question bank", "Demo fallback"))
         if state["consent"] == 2 and not skipped:
-            detail, source = ai.browser_coaching(request.form.get("browser_feedback"), detail)
+            detail, source = ai.browser_coaching(request.form.get("browser_feedback"), detail, content, body)
         score = round(sum(detail["criteria"].values()) / len(ai.CRITERIA), 1)
         position = question["position"]
         entries = results(interview_id)
@@ -338,13 +337,9 @@ def create_app(config=None):
                 previous = {"question": content["prompt"], "answer": body}
                 next_question, next_source = ai.generate_follow_up(state, position + 1, previous, used)
             if state["consent"] == 2:
-                candidate, candidate_source = ai.browser_output(
-                    request.form.get("browser_question"), ai.QUESTION, next_question, "Question bank"
-                )
-                if candidate["prompt"].strip().casefold() not in {q.strip().casefold() for q in used}:
-                    next_question, next_source = candidate, candidate_source
-                else:
-                    next_source = "Question bank"
+                # Use authored questions with matching rubric concepts. No hallucinated
+                # question/sample pairs or model-generated numbers.
+                next_source = "Question bank"
         else:
             entries.append({"question": content, "score": score})
             overall = round(sum(entry["score"] for entry in entries) * 10 / state["total"], 1)
@@ -413,8 +408,16 @@ def create_app(config=None):
                           entry["question"]["prompt"]])
             if entry["feedback"].get("coaching"):
                 lines.extend(["Browser AI coaching (unverified):", entry["feedback"]["coaching"],
-                              "Rule-based practice checklist:"])
+                              "Practice checklist:"])
+            if entry["feedback"].get("rubric_version") == 5:
+                lines.append("Concept-based practice score (not verified correctness).")
+                for label, number in entry["feedback"]["criteria"].items():
+                    if label == "Technical accuracy":
+                        label = "Concept coverage" if state["kind"] in ("Technical", "Coding") else "Answer structure"
+                    lines.append(f"{label}: {number}/10")
+                lines.extend(entry["feedback"]["strengths"] + entry["feedback"]["weaknesses"])
             lines.extend(entry["feedback"]["suggestions"])
+            lines.extend(["Sample answer:", entry["feedback"]["sample"]])
         return build_pdf(lines), 200, {"Content-Type": "application/pdf",
                                        "Content-Disposition": 'attachment; filename="InterviewAI-report.pdf"'}
 

@@ -6,6 +6,7 @@ import urllib.request
 from flask import current_app
 
 from catalog import BEHAVIOR, CODING, HR, ROLES, TECH
+import rubric
 
 CRITERIA = ("Technical accuracy", "Relevance", "Completeness", "Communication clarity", "Problem-solving approach")
 STRING = {"type": "string"}
@@ -59,35 +60,40 @@ def browser_output(raw, schema, fallback, fallback_source):
 
 
 
-def browser_coaching(raw, fallback):
-    """Keep usable local coaching even when the model cannot produce a valid score.
-
-    The browser is an untrusted source. Numeric estimates are accepted only when
-    all five criterion scores are finite JSON numbers in the existing range.
-    The server's existing rubric is retained and explicitly identified otherwise.
-    """
+def browser_coaching(raw, fallback, question=None, answer=""):
+    """Only accept complete, coaching-shaped text; never unverified model scores."""
     if not raw or len(raw) > 16000:
-        return fallback, "Demo fallback"
+        return fallback, "Rubric feedback"
     try:
         value = json.loads(raw)
-        if valid(value, EVALUATION):
-            # Compatibility with interviews started before the hybrid update.
-            return value, "Browser AI"
         if not isinstance(value, dict) or not set(value).issubset({"coaching", "criteria"}):
-            return fallback, "Demo fallback"
+            return fallback, "Rubric feedback"
         coaching = value.get("coaching")
-        if not isinstance(coaching, str) or not 16 <= len(coaching.strip()) <= 2400:
-            return fallback, "Demo fallback"
+        if not isinstance(coaching, str):
+            return fallback, "Rubric feedback"
+        coaching = coaching.strip()
+        if not 24 <= len(coaching) <= 900 or not re.search(r"[.!?]$", coaching):
+            return fallback, "Rubric feedback"
         if any(ord(char) < 32 and char not in "\n\r\t" for char in coaching):
-            return fallback, "Demo fallback"
-        detail = {**fallback, "coaching": coaching.strip()}
-        if valid(value.get("criteria"), EVALUATION["properties"]["criteria"]):
-            detail["criteria"] = value["criteria"]
-            return detail, "AI coaching + AI score"
-        # Never present heuristic scores as model-generated scores.
-        return detail, "AI coaching + demo score"
+            return fallback, "Rubric feedback"
+        if re.search(r"partial model response|\b(?:scores?|next question)\s*:|\x60\x60\x60", coaching, re.I):
+            return fallback, "Rubric feedback"
+        if not re.search(r"\b(?:your answer|you (?:mention|explain|describe|correctly|could|should|have|identified)|good start|correct|add|include|mention|explain why|clarify|consider|improve|review|try|missing)\b", coaching, re.I):
+            return fallback, "Rubric feedback"
+        if not re.search(r"\b(?:add|include|mention|explain|clarify|consider|improve|review|try|missing|describe|give)\b", coaching, re.I):
+            return fallback, "Rubric feedback"
+        references = [answer] + ([question["prompt"], question["sample"]] if question else [])
+        if question:
+            generic = {"answer","question","example","explain","should","could","would","think","include","specific","detail","details","clear","correct","mention","using","about","which","improve","practice"}
+            def indicators(text):
+                return {w[:5] for w in re.findall(r"[a-z]{4,}", text.lower()) if w not in generic}
+            if not indicators(coaching).intersection(indicators(" ".join(references + [question["topic"]]))):
+                return fallback, "Rubric feedback"
+        if any(rubric.norm(coaching) == rubric.norm(text) for text in references if text):
+            return fallback, "Rubric feedback"
+        return {**fallback, "coaching": coaching}, "AI coaching + rubric score"
     except (ValueError, TypeError, RecursionError):
-        return fallback, "Demo fallback"
+        return fallback, "Rubric feedback"
 
 
 def generate(task, data, schema, fallback, consent):
@@ -167,6 +173,7 @@ def generate_question(settings, position, resume=None, previous=None, used=()):
         prompt += " Explain how you would verify the result in practice."
     elif settings["level"] == "Intermediate":
         prompt += " State an assumption you would check."
+    sample = rubric.reference_sample(topic, sample, kind, prompt)
     fallback = {"topic": topic, "prompt": prompt, "hint": hint, "sample": sample}
     task = (
         "Write one prompt and a useful hint and model answer. Respect the role, level, difficulty and kind. "
@@ -185,22 +192,8 @@ def generate_follow_up(settings, position, previous, used):
     return generate_question(settings, position, previous=previous, used=used)
 
 
-def evaluate_answer(question, answer, language, kind, consent, skipped=False):
-    terms = set(re.findall(r"[a-z]{4,}", question["sample"].lower()))
-    words = re.findall(r"[a-z]{3,}", answer.lower())
-    overlap = len(terms.intersection(words))
-    depth = min(8, len(words) / 6)
-    scores = [min(8, overlap * 2), min(8, overlap + depth / 2), depth, min(8, depth + 1), min(8, overlap + depth / 2)]
-    if skipped:
-        scores = [0] * 5
-    fallback = {
-        "criteria": dict(zip(CRITERIA, (round(score, 1) for score in scores))),
-        "strengths": ["Included relevant sample terminology." if overlap else "No matching sample terminology detected."],
-        "weaknesses": ["Question skipped." if skipped else "Demo checks detail and keyword overlap only."],
-        "suggestions": ["Walk through an example and explain why your approach works."],
-        "sample": question["sample"], "concepts": question["hint"],
-        "complexity": question["sample"] if kind == "Coding" else "Not applicable.",
-    }
+def evaluate_answer(question, answer, language, kind, consent, skipped=False, curated=True):
+    fallback = rubric.assess(question, answer, kind, skipped, curated)
     if skipped:
         return fallback, "Skipped"
     task = (
@@ -209,6 +202,8 @@ def evaluate_answer(question, answer, language, kind, consent, skipped=False):
         "For coding, review statically and provide a language-specific optimized solution and explain complexity. "
         "For other answers set complexity to Not applicable. Ground feedback in the provided answer."
     )
+    if consent != 1:
+        return fallback, "Rubric feedback"
     return generate(task, {"question": question, "answer": answer, "kind": kind, "language": language},
                     EVALUATION, fallback, consent)
 
