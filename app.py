@@ -4,7 +4,6 @@ import json
 import os
 import re
 import secrets
-import sqlite3
 import textwrap
 import time
 from collections import defaultdict
@@ -20,7 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import ai
 from catalog import DIFFICULTIES, KINDS, LANGUAGES, LEVELS, ROLES
-from db import User, close_db, db, init_db
+from db import User, close_db, db, init_db, integrity_errors
 
 MAX_PDF = 3 * 1024 * 1024
 login = LoginManager()
@@ -29,7 +28,7 @@ login.login_view = "signin"
 
 @login.user_loader
 def load_user(user_id):
-    row = db().execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+    row = db().execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
     return User(row) if row else None
 
 
@@ -68,9 +67,10 @@ def create_app(config=None):
     app = Flask(__name__)
     instance_path = Path("/tmp/interviewai") if os.getenv("VERCEL") else Path(app.instance_path)
     instance_path.mkdir(parents=True, exist_ok=True)
-    production = os.getenv("COOKIE_SECURE") == "1"
+    production = bool(os.getenv("VERCEL")) or os.getenv("COOKIE_SECURE") == "1"
     app.config.update(
         DATABASE=str(instance_path / "interviewai.sqlite"),
+        DATABASE_URL=os.getenv("DATABASE_URL"),
         SECRET_KEY=os.getenv("SECRET_KEY"), OPENAI_API_KEY=os.getenv("OPENAI_API_KEY", ""),
         OPENAI_MODEL=os.getenv("OPENAI_MODEL", "gpt-4o-mini"), SESSION_COOKIE_SECURE=production,
         SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=MAX_PDF + 65536,
@@ -78,10 +78,15 @@ def create_app(config=None):
     )
     if config:
         app.config.update(config)
+        if "DATABASE" in config and "DATABASE_URL" not in config:
+            app.config["DATABASE_URL"] = None
     if not app.secret_key:
         if production:
             raise RuntimeError("SECRET_KEY is required when COOKIE_SECURE=1")
         app.secret_key = secrets.token_hex(32)
+
+    if os.getenv("VERCEL") and not app.config.get("DATABASE_URL"):
+        raise RuntimeError("DATABASE_URL is required on Vercel")
 
     login.init_app(app)
     app.teardown_appcontext(close_db)
@@ -147,10 +152,10 @@ def create_app(config=None):
                     try:
                         with db() as connection:
                             user_id = connection.execute(
-                                "INSERT INTO users(name,email,password_hash) VALUES(?,?,?)",
+                                "INSERT INTO users(name,email,password_hash) VALUES(?,?,?) RETURNING id",
                                 (name, email, generate_password_hash(password))
-                            ).lastrowid
-                    except sqlite3.IntegrityError:
+                            ).fetchone()["id"]
+                    except integrity_errors():
                         flash("Unable to register with this email. Try signing in.", "error")
                     else:
                         return start_session(load_user(user_id))
@@ -252,8 +257,8 @@ def create_app(config=None):
                                                    (saved["id"], current_user.id)).fetchone() if resume_context else None
                 interview_id = connection.execute("""
                     INSERT INTO interviews(user_id,role,level,difficulty,kind,total,consent,resume_id,created_at)
-                    VALUES(?,?,?,?,?,?,?,?,?)
-                """, (current_user.id, *settings.values(), linked_resume["id"] if linked_resume else None, int(time.time()))).lastrowid
+                    VALUES(?,?,?,?,?,?,?,?,?) RETURNING id
+                """, (current_user.id, settings["role"], settings["level"], settings["difficulty"], settings["kind"], int(settings["total"]), int(settings["consent"]), linked_resume["id"] if linked_resume else None, int(time.time()))).fetchone()["id"]
                 insert_question(connection, interview_id, 1, content, source)
             return redirect(url_for("interview", interview_id=interview_id))
         return render_template("setup.html", options=options, saved=saved)
@@ -303,8 +308,8 @@ def create_app(config=None):
             summary, report_source = ai.generate_personalized_feedback(overall, topic_averages(entries), state["consent"])
         try:
             with db() as connection:
-                answer_id = connection.execute("INSERT INTO answers(question_id,body,language,skipped) VALUES(?,?,?,?)",
-                                               (question["id"], body, language, skipped)).lastrowid
+                answer_id = connection.execute("INSERT INTO answers(question_id,body,language,skipped) VALUES(?,?,?,?) RETURNING id",
+                                               (question["id"], body, language, int(skipped))).fetchone()["id"]
                 connection.execute("INSERT INTO feedback VALUES(?,?,?,?)",
                                    (answer_id, score, json_text(detail), source))
                 if position < state["total"]:
@@ -313,7 +318,7 @@ def create_app(config=None):
                     connection.execute("INSERT INTO performance_reports VALUES(?,?,?,?)",
                                        (interview_id, overall, json_text(summary), report_source))
                     connection.execute("UPDATE interviews SET completed_at=? WHERE id=?", (int(time.time()), interview_id))
-        except sqlite3.IntegrityError:
+        except integrity_errors():
             # A second submit or a concurrent deletion may win while AI is responding.
             if not db().execute("SELECT 1 FROM interviews WHERE id=?", (interview_id,)).fetchone():
                 abort(404)

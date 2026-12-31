@@ -13,7 +13,7 @@ app = create_app()
 with app.app_context():
     if args.sample:
         with db() as connection:
-            connection.execute("INSERT OR IGNORE INTO users(name,email,password_hash) VALUES(?,?,?)",
+            connection.execute("INSERT INTO users(name,email,password_hash) VALUES(?,?,?) ON CONFLICT(email) DO NOTHING",
                                ("Demo Student", "demo@example.test", generate_password_hash("LocalDemo123!")))
         print("Sample login: demo@example.test / LocalDemo123!")
-    print("SQLite database ready.")
+    print("Database ready.")

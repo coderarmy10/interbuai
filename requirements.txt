@@ -4,3 +4,4 @@ Werkzeug==3.1.9
 python-dotenv==1.2.2
 PyMuPDF==1.26.6
 pytest==9.2.0
+psycopg[binary]>=3.2,<4
