@@ -1,47 +1,60 @@
-# InterviewAI: free browser inference (experimental)
+# InterviewAI — free Hybrid AI (v4)
 
-This patch is based on the existing InterviewAI code and its Neon PostgreSQL update.
-It does not change the database schema, personal accounts, or history.
+This update retains the existing Flask/Neon application and database schema.
+It replaces the fragile requirement for fully structured model responses with a
+hybrid practice flow: the first question comes from the existing question bank;
+on-device AI attempts short natural-language coaching after each submitted answer.
+An occasional related follow-up is used only when the model supplies a separate,
+usable sample answer and the question is not an exact repeat. Otherwise the
+question bank is used. Skipped questions do not run the model.
 
-## Upload to GitHub
+## Upload
 
-Extract the ZIP. Upload app.py, ai.py and BROWSER_AI_SETUP.md to the repository
-root (main). Upload the changed contents of static/, templates/, and tests/ to
-their corresponding existing directories. Do not upload the ZIP itself and do
-not replace entire directories with this partial update. Commit the changes and
-wait for the production Vercel deployment to become Ready.
+Extract the ZIP. Upload the changed files to their matching existing GitHub
+folders, not the ZIP and not a new nested project folder. Commit each group:
 
-## Test
+- Repository root: app.py, ai.py, BROWSER_AI_SETUP.md
+- static/: app.js, browser-ai.js, browser-ai-worker.js
+- templates/: base.html, setup.html, interview.html, result.html
+- tests/: test_app.py, test_hybrid_worker.mjs (recommended for development)
 
-1. Open your live website in an updated WebGPU-compatible browser.
-2. Create a new practice interview. Select **Use free Browser AI (experimental,
-   no API key)**. Leave the optional OpenAI consent unchecked.
-3. Press Begin interview. The first model load may take several minutes and
-   will download public model files. The browser may cache them.
-4. Look for the **Browser AI** label beside the question. Submit a short sample
-   answer and complete the interview to inspect the feedback and result.
-5. If you see **Demo fallback**, WebGPU, model loading or structured output failed.
-   You may use the Continue in Demo mode button, or retry on a compatible device.
+Wait for Vercel's latest deployment to become Ready. Reload the site; the script
+URLs are versioned for this update. Keep existing database settings and history.
 
-The browser mode does not call the paid OpenAI API. The existing separate paid
-mode remains optional. Remove the OPENAI_API_KEY Vercel variable if you never
-intend to use it. Browser model processing occurs on-device; answers and feedback
-are still submitted to and stored by the existing authenticated backend.
-Do not put API keys or contact details in interview answers.
+## Verify
 
-Model: SmolLM2-360M-Instruct-q4f32_1-MLC, via version-pinned WebLLM 0.2.82.
-The model is very small and may give inaccurate, repetitive, or invalid answers;
-all browser-generated scores are unverified, educational practice estimates.
-The backend checks structured JSON and falls back to demo scoring if necessary.
-Browser AI can generate questions and feedback; the existing roadmap is
-rule-based using the saved scores. Resume extraction stays on its existing path;
-saved resume skills can tailor the initial browser question. Answers longer
-than 1,800 characters use demo feedback rather than exceed model context.
-Weights and the runtime load from public CDNs; internet access and compatible
-WebGPU drivers are required. Do not force-enable GPU flags if unsupported.
-If the laptop becomes unstable, stop the test and use Demo mode.
+1. Start a new practice interview, select **Use free Hybrid AI**, and leave
+   OpenAI consent unchecked. The first page should say **Question bank**.
+2. Submit a short fictional/non-personal answer. This is when the model loads
+   (the first use may download public model files) and generates local coaching.
+3. On the next question, look at **Previous answer**:
+   - AI coaching + AI score — usable text and five valid model score values.
+   - AI coaching + demo score — usable AI-generated text, rule-based score.
+   - Demo fallback — no usable local AI feedback; existing demo rubric.
+   - Skipped — no AI inference was run for that answer.
+4. At the end, expand Question feedback to read any Browser AI coaching,
+   source labels and reference sample answer. The PDF includes saved coaching.
 
-## Verification
+## Limitations and privacy
 
-Python and JS syntax checked. Backend tests used SQLite and synthetic browser
-payloads; no actual WebGPU inference or live Vercel/Neon deployment was tested.
+Model: SmolLM2-360M-Instruct-q4f32_1-MLC, WebLLM 0.2.82. The model is small and
+its output and scores are unverified. Numeric validation checks the range
+and format, not correctness. The rule-based rubric checks length and keyword
+overlap, not hiring suitability. The preparation roadmap is rule-based.
+The reference sample is sent to the browser for local inference as practice
+material; the browser is not a secure exam environment.
+
+No paid API call is made in Hybrid mode. Browser/model files require internet
+access initially and WebGPU support. Your existing backend still saves answers
+and coaching in authenticated private interview history. Do not include contact
+details, credentials or other personal data. Longer answers (>1,800 characters)
+skip model inference to avoid context limits. A user may continue with demo
+feedback if generation is slow. If the device hangs or overheats, stop testing.
+Do not disable browser or device security settings.
+
+## Tests
+
+Run python -m pytest -q and node tests/test_hybrid_worker.mjs.
+The current backend suite passed with SQLite (13 tests) and 14 mocked browser
+worker scenarios passed. No live laptop WebGPU or production Neon inference
+was run within this test environment.

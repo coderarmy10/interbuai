@@ -58,6 +58,38 @@ def browser_output(raw, schema, fallback, fallback_source):
     return fallback, fallback_source
 
 
+
+def browser_coaching(raw, fallback):
+    """Keep usable local coaching even when the model cannot produce a valid score.
+
+    The browser is an untrusted source. Numeric estimates are accepted only when
+    all five criterion scores are finite JSON numbers in the existing range.
+    The server's existing rubric is retained and explicitly identified otherwise.
+    """
+    if not raw or len(raw) > 16000:
+        return fallback, "Demo fallback"
+    try:
+        value = json.loads(raw)
+        if valid(value, EVALUATION):
+            # Compatibility with interviews started before the hybrid update.
+            return value, "Browser AI"
+        if not isinstance(value, dict) or not set(value).issubset({"coaching", "criteria"}):
+            return fallback, "Demo fallback"
+        coaching = value.get("coaching")
+        if not isinstance(coaching, str) or not 16 <= len(coaching.strip()) <= 2400:
+            return fallback, "Demo fallback"
+        if any(ord(char) < 32 and char not in "\n\r\t" for char in coaching):
+            return fallback, "Demo fallback"
+        detail = {**fallback, "coaching": coaching.strip()}
+        if valid(value.get("criteria"), EVALUATION["properties"]["criteria"]):
+            detail["criteria"] = value["criteria"]
+            return detail, "AI coaching + AI score"
+        # Never present heuristic scores as model-generated scores.
+        return detail, "AI coaching + demo score"
+    except (ValueError, TypeError, RecursionError):
+        return fallback, "Demo fallback"
+
+
 def generate(task, data, schema, fallback, consent):
     key = current_app.config["OPENAI_API_KEY"]
     if consent != 1 or not key:
