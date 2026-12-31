@@ -172,3 +172,48 @@ def test_demo_catalog_covers_all_roles_and_modes(app):
                 questions = [ai.generate_question(settings, position)[0] for position in range(1, 16)]
                 assert len({question["prompt"] for question in questions}) == 15
                 assert all(ai.valid(question, ai.QUESTION) for question in questions)
+
+
+def test_browser_ai_session_and_fallback(app, client, monkeypatch):
+    register(client)
+    app.config["OPENAI_API_KEY"] = "fake-key-must-not-be-used"
+    def no_paid_request(*args, **kwargs):
+        raise AssertionError("Browser mode must not call paid API")
+    monkeypatch.setattr(ai.urllib.request, "urlopen", no_paid_request)
+    first = {"topic":"Arrays", "prompt":"Explain indexed access in arrays.",
+             "hint":"Think about memory offsets.", "sample":"Indexing allows direct access."}
+    path = setup(client, browser_ai="yes", consent="yes", browser_question=json.dumps(first))
+    page = client.get(path)
+    assert b"Browser AI" in page.data and first["prompt"].encode() in page.data
+    assert b'data-browser-mode="interview"' in page.data
+    detail = {"criteria": dict.fromkeys(ai.CRITERIA, 7), "strengths":["Correct"],
+              "weaknesses":["Could add detail"], "suggestions":["Use an example"],
+              "sample":"An index identifies an element.", "concepts":"Indexing", "complexity":"Not applicable."}
+    next_q = {"topic":"Stacks","prompt":"Explain a stack.","hint":"Think LIFO.","sample":"Last in, first out."}
+    response = post(client, path, {"question_id":question_id(page),"body":"Arrays support direct indexing.",
+                 "browser_feedback":json.dumps(detail),"browser_question":json.dumps(next_q)})
+    assert response.location == path
+    assert next_q["prompt"].encode() in client.get(path).data
+    with app.app_context():
+        assert db().execute("SELECT consent FROM interviews").fetchone()[0] == 2
+        row = db().execute("SELECT score,source FROM feedback").fetchone()
+        assert row["score"] == 7 and row["source"] == "Browser AI"
+    # Invalid scores and missing questions must yield demo fallback.
+    detail["criteria"][ai.CRITERIA[0]] = 99
+    response = post(client, path, {"question_id":question_id(client.get(path)), "body":"A stack is LIFO.",
+                                  "browser_feedback":json.dumps(detail)})
+    assert response.location == path
+    assert b"Demo fallback" in client.get(path).data
+    for i in range(3):
+        assert post(client, path, {"question_id":question_id(client.get(path)), "action":"skip"}).location == path
+    result = client.get(path)
+    assert result.location.endswith("/result/1") or "/result/" in result.location
+    assert b"Practice summary" in client.get(result.location).data
+    assert b"unverified" in client.get(result.location).data
+
+
+def test_browser_payload_ignored_in_demo_session(app, client):
+    register(client)
+    fake = {"topic":"Fake","prompt":"Fake question","hint":"Fake hint","sample":"Fake answer"}
+    path = setup(client, browser_question=json.dumps(fake))
+    assert b"Fake question" not in client.get(path).data
